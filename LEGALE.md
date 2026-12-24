@@ -9,6 +9,11 @@ Regole pratiche per ridurre i rischi. Non sono un parere legale: prima di vender
 - Le funzioni comuni a tutti i client (schede, SFTP, tunnel) si realizzano con un'interfaccia nostra.
 - Le icone sono disegnate per questo progetto. I font sono quelli del sistema, non vengono distribuiti.
 
+## Licenza del progetto
+
+- Il progetto è distribuito con licenza Apache-2.0: `LICENSE` contiene il testo ufficiale e non va modificato, `NOTICE` la nota di copyright.
+- La licenza non concede l'uso del nome e del logo (articolo 6).
+
 ## Dipendenze
 
 - Sono ammesse solo le licenze elencate in `scripts/licenze.mjs`. GPL, LGPL e AGPL non sono ammesse, salvo pacchetti che offrono anche un'alternativa permissiva.

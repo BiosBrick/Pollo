@@ -2,7 +2,7 @@
 
 <h1><img src="docs/cover.png" width="100%" alt="Pollo: terminal, files and server monitoring in a single window"></h1>
 
-[![Build](https://github.com/BiosBrick/Pollo/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/BiosBrick/Pollo/actions/workflows/build.yml) ![Version 0.1.0](https://img.shields.io/badge/version-0.1.0-ffd23f?labelColor=17212b) ![Rust](https://img.shields.io/badge/Rust-e5484d?logo=rust&logoColor=white) ![Tauri 2](https://img.shields.io/badge/Tauri_2-2f3e4d?logo=tauri&logoColor=ffd23f) ![TypeScript](https://img.shields.io/badge/TypeScript-3178c6?logo=typescript&logoColor=white)
+[![Build](https://github.com/BiosBrick/Pollo/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/BiosBrick/Pollo/actions/workflows/build.yml) ![Version 0.1.0](https://img.shields.io/badge/version-0.1.0-ffd23f?labelColor=17212b) ![Rust](https://img.shields.io/badge/Rust-e5484d?logo=rust&logoColor=white) ![Tauri 2](https://img.shields.io/badge/Tauri_2-2f3e4d?logo=tauri&logoColor=ffd23f) ![TypeScript](https://img.shields.io/badge/TypeScript-3178c6?logo=typescript&logoColor=white) [![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-2f3e4d)](LICENSE)
 
 **English** &nbsp;|&nbsp; [Italiano](README.it.md)
 
@@ -190,7 +190,9 @@ src-tauri/tests/   Tests against a real SSH server
 
 ## License
 
-This project has no license yet: until one is chosen, all rights are reserved. Licenses of the bundled components are in [LICENZE-TERZE-PARTI.txt](LICENZE-TERZE-PARTI.txt).
+Pollo is released under the [Apache License 2.0](LICENSE): you can use, modify and redistribute it, even commercially, as long as you keep the license and copyright notices. It comes without warranty. Contributions are accepted under the same license.
+
+Licenses of the bundled components are in [LICENZE-TERZE-PARTI.txt](LICENZE-TERZE-PARTI.txt).
 
 Pollo is built with [Tauri](https://tauri.app), [russh](https://github.com/Eugeny/russh), [xterm.js](https://xtermjs.org) and [noVNC](https://novnc.com). All trademarks belong to their respective owners.
 

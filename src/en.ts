@@ -45,7 +45,7 @@ export const UI: Record<string, string> = {
   "Stai scrivendo in {0} {1}": "Typing into {0} {1}", "terminale": "terminal", "terminali": "terminals", "Solo questa scheda": "This tab only", "Tutte le schede": "All tabs",
   "Mi fido, connetti": "I trust it, connect", "Ricorda nel portachiavi": "Remember in the keychain",
   "Apri il pannello File di una sessione SSH per caricare i file.": "Open the Files panel of an SSH session to upload files.",
-  "Chiudere Pollo?": "Close Pollo?", "C'è una sessione attiva.": "One session is active.", "Ci sono {0} sessioni attive.": "{0} sessions are active.", "Chiudi tutto": "Close everything",
+  "Chiudere Shellhen?": "Close Shellhen?", "C'è una sessione attiva.": "One session is active.", "Ci sono {0} sessioni attive.": "{0} sessions are active.", "Chiudi tutto": "Close everything",
   "Cerca azioni, connessioni e ricette, o scrivi utente@host": "Search actions, connections and recipes, or type user@host",
 
   // Catalogo

@@ -1,12 +1,12 @@
 [package]
-name = "pollo"
-version = "0.1.0"
+name = "shellhen"
+version = "0.1.1"
 edition = "2021"
 description = "Client SSH/SFTP multipiattaforma"
 license = "Apache-2.0"
 
 [lib]
-name = "pollo_lib"
+name = "shellhen_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

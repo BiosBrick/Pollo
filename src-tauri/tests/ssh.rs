@@ -8,11 +8,11 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use pollo_lib::ssh::{connect, Answer, Ask, Conn, Env, Hop};
-use pollo_lib::store::Session;
-use pollo_lib::term::{self, TermCmd, TermOut};
-use pollo_lib::tunnel::{self, TunnelSpec};
-use pollo_lib::files;
+use shellhen_lib::ssh::{connect, Answer, Ask, Conn, Env, Hop};
+use shellhen_lib::store::Session;
+use shellhen_lib::term::{self, TermCmd, TermOut};
+use shellhen_lib::tunnel::{self, TunnelSpec};
+use shellhen_lib::files;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
@@ -279,10 +279,10 @@ async fn echo_server() -> u16 {
 }
 
 async fn echoes(mut s: TcpStream) {
-    s.write_all(b"pollo").await.unwrap();
+    s.write_all(b"prova").await.unwrap();
     let mut b = [0; 5];
     s.read_exact(&mut b).await.unwrap();
-    assert_eq!(&b, b"pollo");
+    assert_eq!(&b, b"prova");
 }
 
 #[tokio::test]
@@ -428,7 +428,7 @@ async fn password_e_due_fattori() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn sincronizzazione() {
-    use pollo_lib::sync;
+    use shellhen_lib::sync;
     let s = Sshd::start().await;
     let c = s.conn().await;
     let go = AtomicBool::new(false);
@@ -477,7 +477,7 @@ async fn sincronizzazione() {
 
 #[tokio::test]
 async fn ricerca_e_spazio() {
-    use pollo_lib::server;
+    use shellhen_lib::server;
     let s = Sshd::start().await;
     let c = s.conn().await;
     let base = s.path("dir con 'apice'");

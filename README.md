@@ -1,8 +1,8 @@
 <div align="center">
 
-<h1><img src="docs/cover.png" width="100%" alt="Pollo: terminal, files and server monitoring in a single window"></h1>
+<h1><img src="docs/cover.png" width="100%" alt="Shellhen: terminal, files and server monitoring in a single window"></h1>
 
-[![Build](https://github.com/BiosBrick/Pollo/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/BiosBrick/Pollo/actions/workflows/build.yml) ![Version 0.1.0](https://img.shields.io/badge/version-0.1.0-ffd23f?labelColor=17212b) ![Rust](https://img.shields.io/badge/Rust-e5484d?logo=rust&logoColor=white) ![Tauri 2](https://img.shields.io/badge/Tauri_2-2f3e4d?logo=tauri&logoColor=ffd23f) ![TypeScript](https://img.shields.io/badge/TypeScript-3178c6?logo=typescript&logoColor=white) [![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-2f3e4d)](LICENSE)
+[![Build](https://github.com/BiosBrick/Pollo/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/BiosBrick/Pollo/actions/workflows/build.yml) ![Version 0.1.1](https://img.shields.io/badge/version-0.1.1-ffd23f?labelColor=17212b) ![Rust](https://img.shields.io/badge/Rust-e5484d?logo=rust&logoColor=white) ![Tauri 2](https://img.shields.io/badge/Tauri_2-2f3e4d?logo=tauri&logoColor=ffd23f) ![TypeScript](https://img.shields.io/badge/TypeScript-3178c6?logo=typescript&logoColor=white) [![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-2f3e4d)](LICENSE)
 
 **English** &nbsp;|&nbsp; [Italiano](README.it.md)
 
@@ -12,7 +12,7 @@
 
 <br>
 
-Pollo brings together what usually takes several programs: an SSH terminal, a file manager, a server dashboard and remote desktops. It is made for developers, for system administrators, and for anyone who just needs to upload a file without learning commands.
+Shellhen brings together what usually takes several programs: an SSH terminal, a file manager, a server dashboard and remote desktops. It is made for developers, for system administrators, and for anyone who just needs to upload a file without learning commands.
 
 <table>
 <tr>
@@ -26,6 +26,9 @@ Pollo brings together what usually takes several programs: an SSH terminal, a fi
 <td width="33%" valign="top"><img src="docs/icone/scudo.svg" width="44" alt=""><br><br><b>Security</b><br>Passwords in the system keychain, no account, no telemetry.</td>
 </tr>
 </table>
+
+> [!WARNING]
+> **Shellhen is experimental beta software, provided "as is", without warranties of any kind.** You use it at your own risk. To the extent permitted by law, the authors accept no liability for damage, data loss, service interruptions or security problems arising from its use. Try it on test servers first and keep backups. See sections 7 and 8 of the [license](LICENSE).
 
 > [!TIP]
 > The interface is available in English and Italian. It follows your system language, and you can change it in Settings.
@@ -83,7 +86,7 @@ Folders, tags, favorites and notes. Production servers stand out with a red edge
 
 ## Installation
 
-Download Pollo from the [latest release](https://github.com/BiosBrick/Pollo/releases/latest) and pick the package for your system. You can also [build the app](#development) yourself.
+Download Shellhen from the [latest release](https://github.com/BiosBrick/Pollo/releases/latest) and pick the package for your system. You can also [build the app](#development) yourself.
 
 | System | Packages | Status |
 | --- | --- | --- |
@@ -141,9 +144,9 @@ Sessions are stored in `sessions.json`, without secrets:
 
 | System | Folder |
 | --- | --- |
-| macOS | `~/Library/Application Support/Pollo` |
-| Windows | `%APPDATA%\Pollo` |
-| Linux | `~/.config/Pollo` |
+| macOS | `~/Library/Application Support/Shellhen` |
+| Windows | `%APPDATA%\Shellhen` |
+| Linux | `~/.config/Shellhen` |
 
 ## Development
 
@@ -185,11 +188,11 @@ src-tauri/tests/   Tests against a real SSH server
 
 ## License
 
-Pollo is released under the [Apache License 2.0](LICENSE): you can use, modify and redistribute it, even commercially, as long as you keep the license and copyright notices. It comes without warranty. Contributions are accepted under the same license.
+Shellhen is released under the [Apache License 2.0](LICENSE): you can use, modify and redistribute it, even commercially, as long as you keep the license and copyright notices. It comes without warranty. Contributions are accepted under the same license.
 
 Licenses of the bundled components are in [LICENZE-TERZE-PARTI.txt](LICENZE-TERZE-PARTI.txt).
 
-Pollo is built with [Tauri](https://tauri.app), [russh](https://github.com/Eugeny/russh), [xterm.js](https://xtermjs.org) and [noVNC](https://novnc.com). All trademarks belong to their respective owners.
+Shellhen is built with [Tauri](https://tauri.app), [russh](https://github.com/Eugeny/russh), [xterm.js](https://xtermjs.org) and [noVNC](https://novnc.com). All trademarks belong to their respective owners.
 
 <div align="center">
 <br>

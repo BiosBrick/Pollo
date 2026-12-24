@@ -95,7 +95,7 @@ const mpl = items.filter((x) => /MPL-2\.0/.test(x.license));
 const out = [
   "SOFTWARE DI TERZE PARTI",
   "",
-  "Pollo include o usa durante la compilazione i componenti elencati qui sotto,",
+  "Shellhen include o usa durante la compilazione i componenti elencati qui sotto,",
   "ciascuno di proprietà dei rispettivi autori e distribuito con la propria licenza.",
   "",
   line, "COMPONENTI", line,

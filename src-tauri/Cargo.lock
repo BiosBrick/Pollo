@@ -3686,32 +3686,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pollo"
-version = "0.1.0"
-dependencies = [
- "dirs 6.0.0",
- "drag",
- "keyring",
- "objc2-app-kit",
- "objc2-foundation",
- "portable-pty",
- "rand 0.10.5",
- "russh",
- "russh-sftp",
- "serde",
- "serde_json",
- "serial2",
- "tauri",
- "tauri-build",
- "tauri-plugin-clipboard-manager",
- "tauri-plugin-dialog",
- "tauri-plugin-opener",
- "tempfile",
- "tokio",
- "uuid",
-]
-
-[[package]]
 name = "poly1305"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4649,6 +4623,32 @@ name = "shell-words"
 version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dc6fe69c597f9c37bfeeeeeb33da3530379845f10be461a66d16d03eca2ded77"
+
+[[package]]
+name = "shellhen"
+version = "0.1.1"
+dependencies = [
+ "dirs 6.0.0",
+ "drag",
+ "keyring",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "portable-pty",
+ "rand 0.10.5",
+ "russh",
+ "russh-sftp",
+ "serde",
+ "serde_json",
+ "serial2",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-clipboard-manager",
+ "tauri-plugin-dialog",
+ "tauri-plugin-opener",
+ "tempfile",
+ "tokio",
+ "uuid",
+]
 
 [[package]]
 name = "shlex"

@@ -1,8 +1,8 @@
 <div align="center">
 
-<h1><img src="docs/copertina.png" width="100%" alt="Pollo: terminale, file e controllo dei tuoi server in una sola finestra"></h1>
+<h1><img src="docs/copertina.png" width="100%" alt="Shellhen: terminale, file e controllo dei tuoi server in una sola finestra"></h1>
 
-[![Build](https://github.com/BiosBrick/Pollo/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/BiosBrick/Pollo/actions/workflows/build.yml) ![Versione 0.1.0](https://img.shields.io/badge/versione-0.1.0-ffd23f?labelColor=17212b) ![Rust](https://img.shields.io/badge/Rust-e5484d?logo=rust&logoColor=white) ![Tauri 2](https://img.shields.io/badge/Tauri_2-2f3e4d?logo=tauri&logoColor=ffd23f) ![TypeScript](https://img.shields.io/badge/TypeScript-3178c6?logo=typescript&logoColor=white) [![Licenza: Apache 2.0](https://img.shields.io/badge/licenza-Apache_2.0-2f3e4d)](LICENSE)
+[![Build](https://github.com/BiosBrick/Pollo/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/BiosBrick/Pollo/actions/workflows/build.yml) ![Versione 0.1.1](https://img.shields.io/badge/versione-0.1.1-ffd23f?labelColor=17212b) ![Rust](https://img.shields.io/badge/Rust-e5484d?logo=rust&logoColor=white) ![Tauri 2](https://img.shields.io/badge/Tauri_2-2f3e4d?logo=tauri&logoColor=ffd23f) ![TypeScript](https://img.shields.io/badge/TypeScript-3178c6?logo=typescript&logoColor=white) [![Licenza: Apache 2.0](https://img.shields.io/badge/licenza-Apache_2.0-2f3e4d)](LICENSE)
 
 [English](README.md) &nbsp;|&nbsp; **Italiano**
 
@@ -12,7 +12,10 @@
 
 <br>
 
-Pollo riunisce quello che di solito richiede più programmi: terminale SSH, gestore di file, cruscotto dei server e desktop remoti. È pensato per chi sviluppa, per chi amministra server e per chi deve solo caricare un file senza imparare i comandi.
+Shellhen riunisce quello che di solito richiede più programmi: terminale SSH, gestore di file, cruscotto dei server e desktop remoti. È pensato per chi sviluppa, per chi amministra server e per chi deve solo caricare un file senza imparare i comandi.
+
+> [!WARNING]
+> **Shellhen è un software sperimentale in versione beta, fornito "così com'è", senza garanzie di alcun tipo.** Lo usi a tuo rischio. Nei limiti consentiti dalla legge, gli autori non si assumono alcuna responsabilità per danni, perdite di dati, interruzioni di servizio o problemi di sicurezza derivanti dall'uso. Provalo prima su server di prova e conserva copie di backup. Vedi gli articoli 7 e 8 della [licenza](LICENSE).
 
 > [!TIP]
 > L'interfaccia è in italiano e in inglese. Segue la lingua del sistema e si cambia dalle Impostazioni.
@@ -83,7 +86,7 @@ Cartelle, etichette, preferiti e note. I server in produzione si riconoscono dal
 
 ## Installazione
 
-Scarica Pollo dall'[ultima versione](https://github.com/BiosBrick/Pollo/releases/latest) e scegli il pacchetto per il tuo sistema. In alternativa puoi [compilare l'app](#sviluppo).
+Scarica Shellhen dall'[ultima versione](https://github.com/BiosBrick/Pollo/releases/latest) e scegli il pacchetto per il tuo sistema. In alternativa puoi [compilare l'app](#sviluppo).
 
 | Sistema | Pacchetti | Stato |
 | --- | --- | --- |
@@ -141,9 +144,9 @@ Le sessioni sono in `sessions.json`, senza segreti:
 
 | Sistema | Cartella |
 | --- | --- |
-| macOS | `~/Library/Application Support/Pollo` |
-| Windows | `%APPDATA%\Pollo` |
-| Linux | `~/.config/Pollo` |
+| macOS | `~/Library/Application Support/Shellhen` |
+| Windows | `%APPDATA%\Shellhen` |
+| Linux | `~/.config/Shellhen` |
 
 ## Sviluppo
 
@@ -185,11 +188,11 @@ src-tauri/tests/   Test contro un server SSH reale
 
 ## Licenza
 
-Pollo è distribuito con la [licenza Apache 2.0](LICENSE): puoi usarlo, modificarlo e ridistribuirlo, anche a scopo commerciale, conservando la licenza e le note di copyright. È fornito senza garanzie. I contributi sono accettati con la stessa licenza.
+Shellhen è distribuito con la [licenza Apache 2.0](LICENSE): puoi usarlo, modificarlo e ridistribuirlo, anche a scopo commerciale, conservando la licenza e le note di copyright. È fornito senza garanzie. I contributi sono accettati con la stessa licenza.
 
 Le licenze dei componenti usati sono in [LICENZE-TERZE-PARTI.txt](LICENZE-TERZE-PARTI.txt).
 
-Pollo usa [Tauri](https://tauri.app), [russh](https://github.com/Eugeny/russh), [xterm.js](https://xtermjs.org) e [noVNC](https://novnc.com). I marchi citati appartengono ai rispettivi proprietari.
+Shellhen usa [Tauri](https://tauri.app), [russh](https://github.com/Eugeny/russh), [xterm.js](https://xtermjs.org) e [noVNC](https://novnc.com). I marchi citati appartengono ai rispettivi proprietari.
 
 <div align="center">
 <br>

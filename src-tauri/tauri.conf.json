@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Pollo",
-  "version": "0.1.0",
-  "identifier": "app.pollo.client",
+  "productName": "Shellhen",
+  "version": "0.1.1",
+  "identifier": "app.shellhen.client",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Pollo",
+        "title": "Shellhen",
         "width": 1280,
         "height": 800,
         "minWidth": 760,
@@ -38,7 +38,7 @@
     ],
     "category": "DeveloperTool",
     "license": "Apache-2.0",
-    "copyright": "Copyright 2026 The Pollo Authors",
+    "copyright": "Copyright 2026 The Shellhen Authors",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

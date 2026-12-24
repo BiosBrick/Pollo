@@ -1,0 +1,364 @@
+import { Channel, invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { bytes, isMac, uid, write, type Entry, type Progress } from "./api";
+import { active, type Tab } from "./terminal";
+import { confirm, dialog, fail, h, icon, iconButton, menu, toast } from "./ui";
+
+const join = (d: string, n: string) => (d.endsWith("/") ? d + n : `${d}/${n}`);
+const parent = (p: string) => p.replace(/\/[^/]*\/?$/, "") || "/";
+const quote = (p: string) => `'${p.replace(/'/g, `'\\''`)}'`;
+const baseName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
+
+let shown: { tab: Tab; connId: string } | null = null;
+let entries: Entry[] = [];
+let selected = new Set<string>();
+let anchor = 0;
+let request = 0;
+const root = h("div", { className: "files" });
+const pathInput = h("input", { className: "path", spellcheck: false, "aria-label": "Percorso remoto" });
+const list = h("div", { className: "list", tabIndex: 0, role: "listbox", "aria-multiselectable": "true" });
+const bar = h(
+  "div",
+  { className: "bar" },
+  iconButton("up", "Cartella superiore", () => shown && load(parent(shown.tab.path))),
+  pathInput,
+  iconButton("refresh", "Aggiorna", () => load()),
+  iconButton("upload", "Carica file", (e) =>
+    menu(e, [
+      ["Carica file…", () => pickUpload(false)],
+      ["Carica cartella…", () => pickUpload(true)],
+      null,
+      ["Nuova cartella…", mkdir],
+      ["Nuovo file…", mkfile],
+    ]),
+  ),
+);
+root.append(bar, list);
+pathInput.onkeydown = (e) => { if (e.key === "Enter") void load(pathInput.value.trim()); };
+
+export function filesView(): HTMLElement {
+  const t = active;
+  if (!t?.session) {
+    shown = null;
+    return h("p", { className: "empty" }, "Apri una sessione SSH per vedere i suoi file.");
+  }
+  if (!t.connected) {
+    shown = null;
+    return h("p", { className: "empty" }, "In attesa della connessione…");
+  }
+  if (shown?.tab !== t || shown.connId !== t.connId) {
+    shown = { tab: t, connId: t.connId };
+    list.replaceChildren();
+    void load();
+  }
+  return root;
+}
+
+async function load(path?: string) {
+  if (!shown) return;
+  const { tab, connId } = shown;
+  const mine = ++request;
+  list.classList.add("busy");
+  try {
+    const r = await invoke<{ path: string; entries: Entry[] }>("sftp_list", { connId, path: path ?? tab.path });
+    if (mine !== request) return;
+    if (r.path !== tab.path) list.scrollTop = 0;
+    tab.path = r.path;
+    entries = r.entries;
+    selected.clear();
+    render();
+  } catch (e) {
+    if (mine === request) fail(e);
+  } finally {
+    if (mine === request) {
+      pathInput.value = tab.path;
+      list.classList.remove("busy");
+    }
+  }
+}
+
+function render() {
+  const fmt = new Intl.DateTimeFormat("it", { day: "2-digit", month: "short", year: "2-digit" });
+  list.replaceChildren(
+    ...entries.map((e, i) => {
+      const row = h(
+        "div",
+        { className: "row", role: "option", title: `${e.path}\n${e.perms}` },
+        icon(e.isDir ? "folder" : "file"),
+        h("span", { className: e.isLink ? "name link" : "name" }, e.name),
+        h("small", {}, e.isDir ? "" : bytes(e.size)),
+        h("small", {}, e.mtime ? fmt.format(e.mtime * 1000) : ""),
+      );
+      row.onclick = (ev) => select(i, ev);
+      row.ondblclick = () => openEntry(e);
+      row.oncontextmenu = (ev) => {
+        if (!selected.has(e.path)) select(i, ev, true);
+        context(ev);
+      };
+      return row;
+    }),
+  );
+  if (!entries.length) list.append(h("p", { className: "empty" }, "Cartella vuota. Trascina qui i file da caricare."));
+  paint();
+}
+
+function paint() {
+  entries.forEach((e, i) => list.children[i]?.setAttribute("aria-selected", String(selected.has(e.path))));
+}
+
+function select(i: number, ev: MouseEvent, only = false) {
+  if (!only && ev.shiftKey) {
+    selected = new Set(entries.slice(Math.min(i, anchor), Math.max(i, anchor) + 1).map((e) => e.path));
+  } else {
+    const p = entries[i].path;
+    if (!only && (isMac ? ev.metaKey : ev.ctrlKey)) selected.has(p) ? selected.delete(p) : selected.add(p);
+    else selected = new Set([p]);
+    anchor = i;
+  }
+  paint();
+}
+
+list.onkeydown = (e) => {
+  const picked = entries.filter((x) => selected.has(x.path));
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    if (!entries.length) return;
+    const at = selected.size ? anchor + (e.key === "ArrowDown" ? 1 : -1) : 0;
+    anchor = Math.min(entries.length - 1, Math.max(0, at));
+    selected = new Set([entries[anchor].path]);
+    paint();
+    list.children[anchor].scrollIntoView({ block: "nearest" });
+  } else if (e.key === "Enter" && picked.length === 1) openEntry(picked[0]);
+  else if (e.key === "Backspace" && shown) void load(parent(shown.tab.path));
+  else if (e.key === "Delete" && picked.length) void remove(picked);
+  else if (e.key === "F2" && picked.length === 1) void rename(picked[0]);
+  else return;
+  e.preventDefault();
+};
+
+function openEntry(e: Entry) {
+  if (e.isDir) void load(e.path);
+  else edit(e.path).catch(fail);
+}
+
+function context(ev: MouseEvent) {
+  const picked = entries.filter((e) => selected.has(e.path));
+  const one = picked.length === 1 ? picked[0] : null;
+  menu(ev, [
+    ...(one ? [[one.isDir ? "Apri" : "Modifica", () => openEntry(one)] as [string, () => void]] : []),
+    ["Scarica…", () => download(picked.map((e) => e.path))],
+    ...(one
+      ? ([
+          null,
+          ["Copia percorso", () => writeText(one.path)],
+          ["Inserisci nel terminale", () => insert(quote(one.path))],
+          ["Rinomina…", () => rename(one)],
+          ["Permessi…", () => chmod(one)],
+        ] as [string, () => void][])
+      : []),
+    null,
+    ["Elimina…", () => remove(picked)],
+  ]);
+}
+
+function insert(text: string) {
+  const p = shown?.tab.current;
+  if (p?.live) {
+    void write([p.id], text);
+    p.term.focus();
+  }
+}
+
+async function act(cmd: string, args: Record<string, unknown>) {
+  if (!shown) return;
+  try {
+    await invoke(cmd, { connId: shown.connId, ...args });
+  } catch (e) {
+    fail(e);
+  }
+  await load();
+}
+
+async function askName(title: string, value = "") {
+  const r = await dialog({ title, fields: [{ name: "n", label: "Nome", value, required: true }] });
+  const n = r?.n.trim();
+  if (n && (n.includes("/") || n === "." || n === "..")) {
+    fail("Il nome non può contenere /");
+    return null;
+  }
+  return n || null;
+}
+
+async function mkdir() {
+  const dir = shown?.tab.path;
+  const n = await askName("Nuova cartella");
+  if (n && dir) await act("sftp_mkdir", { path: join(dir, n) });
+}
+
+async function mkfile() {
+  const dir = shown?.tab.path;
+  const n = await askName("Nuovo file");
+  if (!n || !dir) return;
+  if (entries.some((e) => e.name === n)) return fail(`${n} esiste già`);
+  await act("sftp_write_text", { path: join(dir, n), text: "" });
+}
+
+async function rename(e: Entry) {
+  const n = await askName("Rinomina", e.name);
+  if (n && n !== e.name) await act("sftp_rename", { from: e.path, to: join(parent(e.path), n) });
+}
+
+async function chmod(e: Entry) {
+  const r = await dialog({
+    title: "Permessi",
+    message: e.path,
+    fields: [{ name: "m", label: "Valore ottale", value: (e.mode ?? 0o644).toString(8), required: true, hint: "Es. 644 per i file, 755 per cartelle ed eseguibili" }],
+  });
+  if (!r) return;
+  if (!/^[0-7]{3,4}$/.test(r.m)) return fail("Servono 3 o 4 cifre da 0 a 7");
+  await act("sftp_chmod", { path: e.path, mode: parseInt(r.m, 8) });
+}
+
+async function remove(items: Entry[]) {
+  const what = items.length === 1 ? items[0].name : `${items.length} elementi`;
+  const dirs = items.some((e) => e.isDir && !e.isLink) ? " Le cartelle vengono eliminate con tutto il contenuto." : "";
+  const connId = shown?.connId;
+  if (!(await confirm(`Eliminare ${what}?`, `L'eliminazione dal server è definitiva.${dirs}`, "Elimina"))) return;
+  for (const e of items) {
+    try {
+      await invoke("sftp_delete", { connId, path: e.path });
+    } catch (x) {
+      fail(x);
+      break;
+    }
+  }
+  await load();
+}
+
+// ---- trasferimenti ----
+
+async function transfer(upload: boolean, paths: string[], dest: string) {
+  if (!shown || !paths.length) return;
+  const { tab, connId } = shown;
+  const id = uid();
+  const name = paths.length === 1 ? baseName(paths[0]) : `${paths.length} elementi`;
+  const meter = h("progress", { max: 1 });
+  const info = h("small", {}, "Preparazione…");
+  const row = h(
+    "div",
+    { className: "transfer" },
+    h("span", { className: "name" }, `${upload ? "↑" : "↓"} ${name}`),
+    iconButton("close", "Annulla trasferimento", () => void invoke("transfer_cancel", { id })),
+    meter,
+    info,
+  );
+  document.getElementById("transfers")!.append(row);
+  const start = performance.now();
+  const onProgress = new Channel<Progress>();
+  onProgress.onmessage = (p) => {
+    meter.value = p.total ? p.done / p.total : 1;
+    const speed = p.done / ((performance.now() - start) / 1000);
+    info.textContent = `${bytes(p.done)} di ${bytes(p.total)}, ${bytes(speed)}/s`;
+  };
+  try {
+    const p = await invoke<Progress>("sftp_transfer", { connId, id, upload, paths, dest, onProgress });
+    const skipped = p.skipped ? ` ${p.skipped} elementi saltati (link o file speciali).` : "";
+    toast(`${upload ? "Caricato" : "Scaricato"}: ${name}, ${bytes(p.done)}.${skipped}`);
+  } catch (e) {
+    fail(e);
+  } finally {
+    row.remove();
+  }
+  if (upload && shown?.tab === tab && tab.path === dest) await load();
+}
+
+async function download(paths: string[]) {
+  const dest = await open({ directory: true, title: "Scarica in" });
+  if (dest) await transfer(false, paths, dest);
+}
+
+async function pickUpload(directory: boolean) {
+  const p = await open({ multiple: true, directory, title: "Carica sul server" });
+  if (p) await upload(p);
+}
+
+export async function upload(paths: string[]) {
+  if (!shown) return;
+  const dest = shown.tab.path;
+  const names = new Set(entries.map((e) => e.name));
+  const clash = paths.map(baseName).filter((n) => names.has(n));
+  if (clash.length) {
+    const ok = await confirm(
+      "Sostituire i file esistenti?",
+      `In ${dest} esistono già: ${clash.slice(0, 5).join(", ")}${clash.length > 5 ? "…" : ""}. I file con lo stesso nome verranno sovrascritti.`,
+      "Sostituisci",
+    );
+    if (!ok) return;
+  }
+  await transfer(true, paths, dest);
+}
+
+export const canDrop = () => !!shown && root.isConnected;
+
+// ---- editor ----
+
+async function edit(path: string) {
+  if (!shown) return;
+  const { connId } = shown;
+  const text = await invoke<string>("sftp_read_text", { connId, path });
+  // Una textarea converte i fine riga in \n: si ripristinano al salvataggio.
+  const lf = text.replace(/\r\n/g, "\n");
+  const crlf = lf !== text;
+  const mixed = lf.includes("\r") || (crlf && lf.replace(/\n/g, "\r\n") !== text);
+  let saved = lf;
+  const area = h("textarea", { spellcheck: false, readOnly: mixed, value: lf, "aria-label": path });
+  const state = h("small", {}, mixed ? "Sola lettura: fine riga misti" : "");
+  const saveBtn = h("button", { type: "button", className: "primary", disabled: true }, "Salva");
+  const closeBtn = h("button", { type: "button" }, "Chiudi");
+  const dirty = () => area.value !== saved;
+  const save = async () => {
+    const now = area.value;
+    saveBtn.disabled = true;
+    try {
+      await invoke("sftp_write_text", { connId, path, text: crlf ? now.replace(/\n/g, "\r\n") : now });
+      saved = now;
+      state.textContent = "Salvato";
+      void load();
+    } catch (e) {
+      fail(e);
+    }
+    saveBtn.disabled = !dirty();
+  };
+  const close = async () => {
+    if (dirty() && !(await confirm("Scartare le modifiche?", `${path} ha modifiche non salvate.`, "Scarta"))) return;
+    d.close();
+  };
+  const d = h(
+    "dialog",
+    { className: "editor" },
+    h("header", {}, h("strong", {}, path), state, closeBtn, saveBtn),
+    area,
+  );
+  area.oninput = () => {
+    saveBtn.disabled = !dirty();
+    state.textContent = dirty() ? "Modificato" : "";
+  };
+  d.onkeydown = (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === "s") {
+      e.preventDefault();
+      if (dirty()) void save();
+    } else if (e.key === "Tab" && e.target === area && !mixed) {
+      e.preventDefault();
+      area.setRangeText("\t", area.selectionStart, area.selectionEnd, "end");
+      area.dispatchEvent(new Event("input"));
+    }
+  };
+  d.oncancel = (e) => { e.preventDefault(); void close(); };
+  d.onclose = () => d.remove();
+  saveBtn.onclick = () => void save();
+  closeBtn.onclick = () => void close();
+  document.body.append(d);
+  d.showModal();
+  area.focus();
+  area.setSelectionRange(0, 0);
+}

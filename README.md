@@ -2,7 +2,7 @@
 
 <h1><img src="docs/cover.png" width="100%" alt="Shellhen: terminal, files and server monitoring in a single window"></h1>
 
-[![Build](https://github.com/BiosBrick/Pollo/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/BiosBrick/Pollo/actions/workflows/build.yml) ![Version 0.1.1](https://img.shields.io/badge/version-0.1.1-ffd23f?labelColor=17212b) ![Rust](https://img.shields.io/badge/Rust-e5484d?logo=rust&logoColor=white) ![Tauri 2](https://img.shields.io/badge/Tauri_2-2f3e4d?logo=tauri&logoColor=ffd23f) ![TypeScript](https://img.shields.io/badge/TypeScript-3178c6?logo=typescript&logoColor=white) [![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-2f3e4d)](LICENSE)
+[![Build](https://github.com/BiosBrick/Shellhen/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/BiosBrick/Shellhen/actions/workflows/build.yml) ![Version 0.1.1](https://img.shields.io/badge/version-0.1.1-ffd23f?labelColor=17212b) ![Rust](https://img.shields.io/badge/Rust-e5484d?logo=rust&logoColor=white) ![Tauri 2](https://img.shields.io/badge/Tauri_2-2f3e4d?logo=tauri&logoColor=ffd23f) ![TypeScript](https://img.shields.io/badge/TypeScript-3178c6?logo=typescript&logoColor=white) [![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-2f3e4d)](LICENSE)
 
 **English** &nbsp;|&nbsp; [Italiano](README.it.md)
 
@@ -86,7 +86,7 @@ Folders, tags, favorites and notes. Production servers stand out with a red edge
 
 ## Installation
 
-Download Shellhen from the [latest release](https://github.com/BiosBrick/Pollo/releases/latest) and pick the package for your system. You can also [build the app](#development) yourself.
+Download Shellhen from the [latest release](https://github.com/BiosBrick/Shellhen/releases/latest) and pick the package for your system. You can also [build the app](#development) yourself.
 
 | System | Packages | Status |
 | --- | --- | --- |
@@ -153,8 +153,8 @@ Sessions are stored in `sessions.json`, without secrets:
 You need [Rust](https://rustup.rs), Node 20 or later and the [Tauri prerequisites](https://tauri.app/start/prerequisites/). On Linux, also `libdbus-1-dev`.
 
 ```sh
-git clone https://github.com/BiosBrick/Pollo.git
-cd Pollo
+git clone https://github.com/BiosBrick/Shellhen.git
+cd Shellhen
 npm install
 npm run tauri dev
 ```
@@ -182,7 +182,7 @@ src-tauri/tests/   Tests against a real SSH server
 
 ### Contributing
 
-1. For a large change, open an [issue](https://github.com/BiosBrick/Pollo/issues) first and describe the problem.
+1. For a large change, open an [issue](https://github.com/BiosBrick/Shellhen/issues) first and describe the problem.
 2. Read [LEGALE.md](LEGALE.md) (in Italian): no code, icons or text taken from other clients.
 3. Before opening a pull request, run `npm run build`, `npm run testi` and `cargo test`. If you change dependencies, run `npm run licenze` too.
 

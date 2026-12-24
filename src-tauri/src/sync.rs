@@ -259,7 +259,7 @@ pub struct EditEvent {
 const MAX_EXTERNAL: u64 = 50 * 1024 * 1024;
 
 fn edit_root() -> Res<PathBuf> {
-    Ok(dirs::cache_dir().ok_or("Cartella temporanea non trovata")?.join("pollossh").join("modifiche"))
+    Ok(dirs::cache_dir().ok_or("Cartella temporanea non trovata")?.join("pollo").join("modifiche"))
 }
 
 /// Toglie le copie di lavoro più vecchie di una settimana.

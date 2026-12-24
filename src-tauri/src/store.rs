@@ -48,7 +48,7 @@ impl Session {
 }
 
 pub fn dir() -> Res<PathBuf> {
-    Ok(dirs::config_dir().ok_or("Cartella di configurazione non trovata")?.join("PolloSsh"))
+    Ok(dirs::config_dir().ok_or("Cartella di configurazione non trovata")?.join("Pollo"))
 }
 
 pub fn file() -> Res<PathBuf> {
@@ -109,7 +109,7 @@ pub fn chain(target: Session, all: &[Session]) -> Res<Vec<Session>> {
 }
 
 fn entry(id: &str) -> Res<keyring::Entry> {
-    keyring::Entry::new("PolloSsh", id).map_err(err)
+    keyring::Entry::new("Pollo", id).map_err(err)
 }
 
 pub fn secret(id: &str) -> Option<String> {

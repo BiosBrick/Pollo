@@ -529,7 +529,7 @@ async fn sftp_transfer(
 
 /// Copie di file del server da consegnare ad altre applicazioni.
 fn drag_root() -> Res<PathBuf> {
-    Ok(dirs::cache_dir().ok_or("Cartella temporanea non trovata")?.join("pollossh").join("trascinati"))
+    Ok(dirs::cache_dir().ok_or("Cartella temporanea non trovata")?.join("pollo").join("trascinati"))
 }
 
 /// Toglie le copie di oltre un giorno: chi le ha ricevute può leggerle in ritardo.
@@ -948,11 +948,11 @@ fn mac_menu(app: &AppHandle, english: bool) -> tauri::Result<tauri::menu::Menu<t
     use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
     let t = |it: &'static str, en: &'static str| if english { en } else { it };
     // L'uscita di sistema salterebbe la conferma: questa chiude la finestra.
-    let quit = MenuItemBuilder::with_id("quit", t("Esci da PolloSsh", "Quit PolloSsh")).accelerator("Cmd+Q").build(app)?;
-    let main = SubmenuBuilder::new(app, "PolloSsh")
-        .about_with_text(t("Informazioni su PolloSsh", "About PolloSsh"), None)
+    let quit = MenuItemBuilder::with_id("quit", t("Esci da Pollo", "Quit Pollo")).accelerator("Cmd+Q").build(app)?;
+    let main = SubmenuBuilder::new(app, "Pollo")
+        .about_with_text(t("Informazioni su Pollo", "About Pollo"), None)
         .separator()
-        .hide_with_text(t("Nascondi PolloSsh", "Hide PolloSsh"))
+        .hide_with_text(t("Nascondi Pollo", "Hide Pollo"))
         .hide_others_with_text(t("Nascondi altre", "Hide Others"))
         .show_all_with_text(t("Mostra tutte", "Show All"))
         .separator()
@@ -1016,7 +1016,7 @@ pub fn run() {
             set_language, drag_dir, drag_out, data_load, data_save, sessions_export, sessions_import, licenses
         ])
         .run(tauri::generate_context!())
-        .expect("avvio di PolloSsh non riuscito");
+        .expect("avvio di Pollo non riuscito");
 }
 
 #[cfg(test)]

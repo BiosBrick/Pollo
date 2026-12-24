@@ -24,7 +24,7 @@ Regole pratiche per ridurre i rischi. Non sono un parere legale: prima di vender
 ## Nomi e marchi
 
 - I nomi di altri prodotti compaiono solo dove servono a indicare compatibilità. Non si usano loghi altrui, né formule come "alternativa a…" nel nome o nell'icona.
-- **Da decidere:** il nome "PolloSsh" contiene "SSH", che SSH Communications Security ha rivendicato come marchio anche verso nomi di prodotti di terzi (caso OpenSSH, 2001). Un nome senza "SSH" elimina il dubbio.
+- Il nome è "Pollo", senza "SSH": SSH Communications Security lo ha rivendicato come marchio anche verso nomi di prodotti di terzi (caso OpenSSH, 2001). "SSH" si usa solo per descrivere il protocollo.
 - Prima di una pubblicazione va fatta una ricerca di anteriorità su EUIPO, UIBM e USPTO.
 
 ## Dati e crittografia

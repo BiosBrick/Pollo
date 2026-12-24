@@ -3,8 +3,11 @@
 import { readdirSync, readFileSync } from "node:fs";
 import ts from "typescript";
 
+// Su Windows git può scrivere i file con CRLF.
+const read = (path) => readFileSync(path, "utf8").replace(/\r\n/g, "\n");
+
 const out = {};
-new Function("exports", ts.transpile(readFileSync("src/en.ts", "utf8"), { module: ts.ModuleKind.CommonJS }))(out);
+new Function("exports", ts.transpile(read("src/en.ts"), { module: ts.ModuleKind.CommonJS }))(out);
 const { UI, ENGINE } = out;
 const errors = [];
 const used = new Set();
@@ -12,7 +15,7 @@ const holes = (s) => [...s.matchAll(/\{\d\}/g)].map((m) => m[0]).sort().join();
 for (const [k, v] of [...Object.entries(UI), ...Object.entries(ENGINE)]) if (holes(k) !== holes(v)) errors.push(`Parti variabili diverse: ${k}`);
 
 for (const f of readdirSync("src").filter((n) => n.endsWith(".ts") && !["en.ts", "i18n.ts"].includes(n))) {
-  const file = ts.createSourceFile(f, readFileSync(`src/${f}`, "utf8"), ts.ScriptTarget.Latest, true);
+  const file = ts.createSourceFile(f, read(`src/${f}`), ts.ScriptTarget.Latest, true);
   const walk = (x) => {
     let key = null;
     if (ts.isStringLiteralLike(x)) key = x.text;
@@ -34,7 +37,7 @@ for (const k of Object.keys(UI)) if (!used.has(k)) errors.push(`Traduzione mai u
 
 const known = Object.keys(ENGINE).map((k) => k.replace(/\{\d\}/g, "{}"));
 for (const f of readdirSync("src-tauri/src").filter((n) => n.endsWith(".rs"))) {
-  const code = readFileSync(`src-tauri/src/${f}`, "utf8").split("#[cfg(test)]\nmod tests")[0]
+  const code = read(`src-tauri/src/${f}`).split("#[cfg(test)]\nmod tests")[0]
     .replace(/^\s*\/\/.*$/gm, "")
     // Il menu di macOS ha già le due lingue; i testi di expect vanno solo nei log.
     .replace(/\bt\("[^"]*", "[^"]*"\)|\.expect\("[^"]*"\)/g, "");

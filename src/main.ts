@@ -393,7 +393,7 @@ void getCurrentWindow().onCloseRequested(async (e) => {
   if (!n) return;
   e.preventDefault();
   const r = await dialog({
-    title: tr("Chiudere PolloSsh?"),
+    title: tr("Chiudere Pollo?"),
     message: n === 1 ? tr("C'è una sessione attiva.") : tr`Ci sono ${n} sessioni attive.`,
     ok: tr("Chiudi tutto"),
   });

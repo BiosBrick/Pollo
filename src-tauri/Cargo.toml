@@ -1,11 +1,11 @@
 [package]
-name = "pollossh"
+name = "pollo"
 version = "0.1.0"
 edition = "2021"
 description = "Client SSH/SFTP multipiattaforma"
 
 [lib]
-name = "pollossh_lib"
+name = "pollo_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

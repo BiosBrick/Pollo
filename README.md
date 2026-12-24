@@ -1,6 +1,6 @@
 <div align="center">
 
-<h1><img src="docs/cover.png" width="100%" alt="PolloSsh: terminal, files and server monitoring in a single window"></h1>
+<h1><img src="docs/cover.png" width="100%" alt="Pollo: terminal, files and server monitoring in a single window"></h1>
 
 [![Build](https://github.com/BiosBrick/Pollo/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/BiosBrick/Pollo/actions/workflows/build.yml) ![Version 0.1.0](https://img.shields.io/badge/version-0.1.0-ffd23f?labelColor=17212b) ![Rust](https://img.shields.io/badge/Rust-e5484d?logo=rust&logoColor=white) ![Tauri 2](https://img.shields.io/badge/Tauri_2-2f3e4d?logo=tauri&logoColor=ffd23f) ![TypeScript](https://img.shields.io/badge/TypeScript-3178c6?logo=typescript&logoColor=white)
 
@@ -12,7 +12,7 @@
 
 <br>
 
-PolloSsh brings together what usually takes several programs: an SSH terminal, a file manager, a server dashboard and remote desktops. It is made for developers, for system administrators, and for anyone who just needs to upload a file without learning commands.
+Pollo brings together what usually takes several programs: an SSH terminal, a file manager, a server dashboard and remote desktops. It is made for developers, for system administrators, and for anyone who just needs to upload a file without learning commands.
 
 <table>
 <tr>
@@ -146,9 +146,9 @@ Sessions are stored in `sessions.json`, without secrets:
 
 | System | Folder |
 | --- | --- |
-| macOS | `~/Library/Application Support/PolloSsh` |
-| Windows | `%APPDATA%\PolloSsh` |
-| Linux | `~/.config/PolloSsh` |
+| macOS | `~/Library/Application Support/Pollo` |
+| Windows | `%APPDATA%\Pollo` |
+| Linux | `~/.config/Pollo` |
 
 ## Development
 
@@ -192,7 +192,7 @@ src-tauri/tests/   Tests against a real SSH server
 
 This project has no license yet: until one is chosen, all rights are reserved. Licenses of the bundled components are in [LICENZE-TERZE-PARTI.txt](LICENZE-TERZE-PARTI.txt).
 
-PolloSsh is built with [Tauri](https://tauri.app), [russh](https://github.com/Eugeny/russh), [xterm.js](https://xtermjs.org) and [noVNC](https://novnc.com). All trademarks belong to their respective owners.
+Pollo is built with [Tauri](https://tauri.app), [russh](https://github.com/Eugeny/russh), [xterm.js](https://xtermjs.org) and [noVNC](https://novnc.com). All trademarks belong to their respective owners.
 
 <div align="center">
 <br>

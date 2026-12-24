@@ -1,6 +1,6 @@
 SOFTWARE DI TERZE PARTI
 
-PolloSsh include o usa durante la compilazione i componenti elencati qui sotto,
+Pollo include o usa durante la compilazione i componenti elencati qui sotto,
 ciascuno di proprietà dei rispettivi autori e distribuito con la propria licenza.
 
 ==============================================================================

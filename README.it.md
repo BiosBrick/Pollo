@@ -14,9 +14,9 @@
 
 Shellhen riunisce quello che di solito richiede più programmi: terminale SSH, gestore di file, cruscotto dei server e desktop remoti. È pensato per chi sviluppa, per chi amministra server e per chi deve solo caricare un file senza imparare i comandi.
 
-<a href="docs/video.mp4"><img src="docs/video.webp" width="100%" alt="Dimostrazione: i comandi registrati nel terminale diventano una guida spiegata, poi il cruscotto del server e un file trascinato"></a>
+<a href="https://github.com/BiosBrick/Shellhen/raw/main/docs/video.mp4"><img src="docs/video.webp" width="100%" alt="Dimostrazione: i comandi registrati nel terminale diventano una guida spiegata, poi il cruscotto del server e un file trascinato"></a>
 
-<sub>Dimostrazione con dati di esempio. Le spiegazioni sono vere risposte del modello AI locale, che per ora funziona solo sui Mac con Apple Silicon. [Video a qualità piena](docs/video.mp4).</sub>
+<sub>Dimostrazione con dati di esempio. Le spiegazioni sono vere risposte del modello AI locale, che per ora funziona solo sui Mac con Apple Silicon. [Scarica il video a qualità piena](https://github.com/BiosBrick/Shellhen/raw/main/docs/video.mp4).</sub>
 
 > [!WARNING]
 > **Shellhen è un software sperimentale in versione beta, fornito "così com'è", senza garanzie di alcun tipo.** Lo usi a tuo rischio. Nei limiti consentiti dalla legge, gli autori non si assumono alcuna responsabilità per danni, perdite di dati, interruzioni di servizio o problemi di sicurezza derivanti dall'uso. Provalo prima su server di prova e conserva copie di backup. Vedi gli articoli 7 e 8 della [licenza](LICENSE).

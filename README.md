@@ -14,9 +14,9 @@
 
 Shellhen brings together what usually takes several programs: an SSH terminal, a file manager, a server dashboard and remote desktops. It is made for developers, for system administrators, and for anyone who just needs to upload a file without learning commands.
 
-<a href="docs/en/video.mp4"><img src="docs/en/video.webp" width="100%" alt="Demo: commands are recorded in the terminal and become an explained guide, then the server dashboard and a file being dragged"></a>
+<a href="https://github.com/BiosBrick/Shellhen/raw/main/docs/en/video.mp4"><img src="docs/en/video.webp" width="100%" alt="Demo: commands are recorded in the terminal and become an explained guide, then the server dashboard and a file being dragged"></a>
 
-<sub>Demo with sample data. The explanations are real output of the local AI model, which for now runs only on Macs with Apple silicon. [Full-quality video](docs/en/video.mp4).</sub>
+<sub>Demo with sample data. The explanations are real output of the local AI model, which for now runs only on Macs with Apple silicon. [Download the full-quality video](https://github.com/BiosBrick/Shellhen/raw/main/docs/en/video.mp4).</sub>
 
 <table>
 <tr>

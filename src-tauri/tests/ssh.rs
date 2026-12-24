@@ -114,7 +114,7 @@ fn env(known: &Path, answers: Vec<Option<&str>>) -> (Env, Arc<Mutex<Vec<Ask>>>) 
         let reply = answers.lock().unwrap().pop().expect("domanda inattesa");
         Box::pin(async move { reply.map(|v| Answer { values: vec![v], remember: true }) }) as _
     });
-    (Env { ask, known_hosts: known.into(), use_agent: false }, log)
+    (Env { ask, known_hosts: known.into(), use_agent: false, notice: Arc::new(|_| {}) }, log)
 }
 
 #[tokio::test]
@@ -424,4 +424,74 @@ async fn password_e_due_fattori() {
         let h = Hop { session, secret: Some("giusta".into()) };
         connect(vec![h], e).await.unwrap();
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sincronizzazione() {
+    use pollossh_lib::sync;
+    let s = Sshd::start().await;
+    let c = s.conn().await;
+    let go = AtomicBool::new(false);
+    let quiet = |_| {};
+    let (here, there) = (s.path("qui"), s.path("la"));
+    std::fs::create_dir_all(here.join("sub/due")).unwrap();
+    std::fs::create_dir_all(here.join("salta")).unwrap();
+    std::fs::create_dir_all(&there).unwrap();
+    std::fs::write(here.join("a.txt"), "uno").unwrap();
+    std::fs::write(here.join("sub/due/b.txt"), "due").unwrap();
+    std::fs::write(here.join("salta/x"), "x").unwrap();
+    std::fs::write(here.join("config.php"), "nuovo").unwrap();
+    // Sul server config.php è un link a un file condiviso, fuori dalla cartella.
+    std::fs::write(s.path("condiviso.php"), "prezioso").unwrap();
+    std::os::unix::fs::symlink(s.path("condiviso.php"), there.join("config.php")).unwrap();
+    std::fs::write(there.join("solo-la"), "z").unwrap();
+    let (l, r) = (here.display().to_string(), there.display().to_string());
+
+    let plan = || sync::plan(&c, &l, &r, true, vec!["salta".into()], &go);
+    let p = plan().await.unwrap();
+    let kinds: Vec<_> = p.changes.iter().map(|x| (x.path.as_str(), x.kind)).collect();
+    assert_eq!(kinds, [("a.txt", "new"), ("config.php", "link"), ("sub/due/b.txt", "new")]);
+    assert_eq!(p.extra, 1);
+
+    let paths = ["a.txt".to_string(), "sub/due/b.txt".to_string()];
+    sync::run(&c, &l, &r, true, &paths, &go, &quiet).await.unwrap();
+    assert_eq!(std::fs::read(there.join("sub/due/b.txt")).unwrap(), b"due");
+    let p = plan().await.unwrap();
+    assert_eq!((p.changes.len(), p.same), (1, 2), "{:?}", p.changes);
+    let link = ["config.php".to_string()];
+    assert!(sync::run(&c, &l, &r, true, &link, &go, &quiet).await.is_err());
+    assert_eq!(std::fs::read(s.path("condiviso.php")).unwrap(), b"prezioso");
+
+    // Direzione opposta: sostituisce, conserva l'orario, non elimina.
+    std::fs::write(there.join("a.txt"), "cambiato").unwrap();
+    let old = std::time::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+    std::fs::File::options().write(true).open(here.join("a.txt")).unwrap().set_modified(old).unwrap();
+    let p = sync::plan(&c, &l, &r, false, vec![], &go).await.unwrap();
+    assert!(p.changes.iter().any(|x| x.path == "a.txt" && x.kind == "changed"));
+    sync::run(&c, &l, &r, false, &["a.txt".into(), "solo-la".into()], &go, &quiet).await.unwrap();
+    assert_eq!(std::fs::read(here.join("a.txt")).unwrap(), b"cambiato");
+    let p = sync::plan(&c, &l, &r, false, vec![], &go).await.unwrap();
+    assert!(p.changes.iter().all(|x| x.path != "a.txt"), "{:?}", p.changes);
+    assert!(sync::run(&c, &l, &r, false, &["../fuori".into()], &go, &quiet).await.is_err());
+}
+
+#[tokio::test]
+async fn ricerca_e_spazio() {
+    use pollossh_lib::server;
+    let s = Sshd::start().await;
+    let c = s.conn().await;
+    let base = s.path("dir con 'apice'");
+    std::fs::create_dir_all(base.join("Sotto")).unwrap();
+    std::fs::write(base.join("Sotto/Nota[1].TXT"), vec![b'x'; 50_000]).unwrap();
+    std::fs::write(base.join("Sotto/nota1.txt"), "x").unwrap();
+    let path = base.display().to_string();
+    let found = server::find(&c, &path, "nota[1]").await.unwrap();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].ends_with("Sotto/Nota[1].TXT"));
+    let usage = server::usage(&c, &path).await.unwrap();
+    assert!(usage.lines().any(|l| l.ends_with("/Sotto") && l.split('\t').next().unwrap().parse::<u64>().unwrap() >= 48), "{usage}");
+    // Lo stato si legge sempre, anche dove mancano /proc e systemd.
+    let snapshot = server::read(&c, "snapshot").await.unwrap();
+    assert!(snapshot.contains("@os") && snapshot.contains("@df\nFilesystem"), "{snapshot}");
+    assert!(server::act(&c, "process", "999999999", "stop").await.is_err());
 }

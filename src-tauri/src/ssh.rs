@@ -61,6 +61,8 @@ pub struct Env {
     pub ask: AskFn,
     pub known_hosts: PathBuf,
     pub use_agent: bool,
+    /// Avvisi che non interrompono la connessione.
+    pub notice: Arc<dyn Fn(String) + Send + Sync>,
 }
 
 /// Un salto della catena: il profilo più il segreto salvato, se c'è.
@@ -77,6 +79,9 @@ pub struct ClientHandler {
     env: Env,
     failure: Arc<Mutex<Option<String>>>,
     forwards: Forwards,
+    /// Cookie temporaneo; assente se X11 non è attivo per la sessione.
+    x11: Option<String>,
+    agent_forward: bool,
 }
 
 fn same_kind(a: &Algorithm, b: &Algorithm) -> bool {
@@ -171,6 +176,63 @@ impl client::Handler for ClientHandler {
         });
         Ok(())
     }
+
+    async fn server_channel_open_x11(
+        &mut self,
+        channel: Channel<Msg>,
+        _orig: &str,
+        _orig_port: u32,
+        reply: ChannelOpenHandle,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        let Some(cookie) = self.x11.clone() else {
+            reply.reject(ChannelOpenFailure::AdministrativelyProhibited).await;
+            return Ok(());
+        };
+        let notice = self.env.notice.clone();
+        tokio::spawn(async move {
+            reply.accept().await;
+            if let Err(e) = crate::x11::serve(channel.into_stream(), cookie).await {
+                notice(e);
+            }
+        });
+        Ok(())
+    }
+
+    async fn server_channel_open_agent_forward(
+        &mut self,
+        channel: Channel<Msg>,
+        reply: ChannelOpenHandle,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        if !self.agent_forward {
+            reply.reject(ChannelOpenFailure::AdministrativelyProhibited).await;
+            return Ok(());
+        }
+        tokio::spawn(async move {
+            match agent_stream().await {
+                Some(mut agent) => {
+                    reply.accept().await;
+                    let mut stream = channel.into_stream();
+                    let _ = tokio::io::copy_bidirectional(&mut agent, &mut stream).await;
+                }
+                None => reply.reject(ChannelOpenFailure::ConnectFailed).await,
+            }
+        });
+        Ok(())
+    }
+}
+
+#[cfg(unix)]
+async fn agent_stream() -> Option<tokio::net::UnixStream> {
+    tokio::net::UnixStream::connect(std::env::var_os("SSH_AUTH_SOCK")?).await.ok()
+}
+
+#[cfg(windows)]
+async fn agent_stream() -> Option<tokio::net::windows::named_pipe::NamedPipeClient> {
+    tokio::net::windows::named_pipe::ClientOptions::new()
+        .open(r"\\.\pipe\openssh-ssh-agent")
+        .ok()
 }
 
 pub struct Conn {
@@ -179,6 +241,8 @@ pub struct Conn {
     sftp: OnceCell<SftpSession>,
     /// Tiene vivo il jump host finché serve.
     parent: Option<Arc<Conn>>,
+    x11: Option<String>,
+    agent_forward: bool,
     /// Segreto da salvare perché l'utente ha scelto "ricorda".
     pub remember: Mutex<Vec<(String, String)>>,
 }
@@ -216,6 +280,41 @@ impl Conn {
         Ok(String::from_utf8_lossy(&out).into_owned())
     }
 
+    /// Come [`exec`](Self::exec), ma unisce lo standard error e dà il codice di uscita.
+    pub async fn exec_full(&self, command: &str) -> Res<(String, Option<u32>)> {
+        let mut ch = self.handle.channel_open_session().await.map_err(err)?;
+        ch.exec(true, command).await.map_err(err)?;
+        // Nessun input: un comando che lo aspetta termina invece di bloccarsi.
+        let _ = ch.eof().await;
+        let (mut out, mut code) = (Vec::new(), None);
+        while let Some(msg) = ch.wait().await {
+            match msg {
+                ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => {
+                    out.extend_from_slice(&data);
+                    if out.len() > 1 << 20 {
+                        out.truncate(1 << 20);
+                        out.extend_from_slice("\n[output troncato a 1 MB]".as_bytes());
+                        let _ = ch.close().await;
+                        break;
+                    }
+                }
+                ChannelMsg::ExitStatus { exit_status } => code = Some(exit_status),
+                ChannelMsg::Failure => return Err("Il server ha rifiutato il comando".into()),
+                _ => {}
+            }
+        }
+        Ok((String::from_utf8_lossy(&out).into_owned(), code))
+    }
+
+    /// Come [`exec_full`](Self::exec_full), con un tempo massimo e sempre in `sh`:
+    /// la shell dell'utente può non capire la sintassi (es. fish).
+    pub async fn script(&self, script: &str, seconds: u64) -> Res<(String, Option<u32>)> {
+        let command = format!("exec sh -c {}", crate::server::quote(script));
+        tokio::time::timeout(Duration::from_secs(seconds), self.exec_full(&command))
+            .await
+            .map_err(|_| format!("Nessuna risposta dal server entro {seconds} secondi"))?
+    }
+
     /// Apre una shell interattiva; più shell condividono la stessa connessione.
     pub async fn shell(
         &self,
@@ -229,6 +328,14 @@ impl Conn {
         ch.request_pty(false, "xterm-256color", cols, rows, 0, 0, &[])
             .await
             .map_err(err)?;
+        if let Some(cookie) = &self.x11 {
+            ch.request_x11(false, false, crate::x11::PROTOCOL, cookie.as_str(), 0)
+                .await
+                .map_err(err)?;
+        }
+        if self.agent_forward {
+            ch.agent_forward(false).await.map_err(err)?;
+        }
         ch.request_shell(true).await.map_err(err)?;
 
         let (mut read, write) = ch.split();
@@ -252,6 +359,7 @@ impl Conn {
         let f = flow.clone();
         tokio::spawn(async move {
             let mut reason = "Connessione chiusa".to_string();
+            let mut ended = false;
             loop {
                 f.ready().await;
                 match read.wait().await {
@@ -261,9 +369,22 @@ impl Conn {
                     }
                     Some(ChannelMsg::ExitStatus { exit_status }) => {
                         reason = format!("Sessione terminata (codice {exit_status})");
+                        ended = true;
+                    }
+                    Some(ChannelMsg::ExitSignal { .. }) => {
+                        reason = "Sessione terminata".into();
+                        ended = true;
                     }
                     Some(ChannelMsg::Failure) => reason = "Il server ha rifiutato la shell".into(),
-                    Some(ChannelMsg::Close) | None => break,
+                    Some(ChannelMsg::Close) => break,
+                    // Il canale sparisce senza saluti: è caduta la linea.
+                    // L'interfaccia riconosce questo testo per riconnettersi.
+                    None => {
+                        if !ended {
+                            reason = "Connessione interrotta".into();
+                        }
+                        break;
+                    }
                     _ => {}
                 }
             }
@@ -318,12 +439,15 @@ async fn connect_one(hop: Hop, parent: Option<Arc<Conn>>, env: &Env) -> Res<Conn
 
     let failure = Arc::new(Mutex::new(None));
     let forwards = Forwards::default();
+    let x11 = s.x11.then(crate::x11::new_cookie);
     let handler = ClientHandler {
         host: s.host.clone(),
         port: s.port,
         env: env.clone(),
         failure: failure.clone(),
         forwards: forwards.clone(),
+        x11: x11.clone(),
+        agent_forward: s.agent_forward,
     };
     let config = Arc::new(config);
     let connected = match &parent {
@@ -354,6 +478,8 @@ async fn connect_one(hop: Hop, parent: Option<Arc<Conn>>, env: &Env) -> Res<Conn
         forwards,
         sftp: OnceCell::new(),
         parent,
+        x11,
+        agent_forward: s.agent_forward,
         remember: Mutex::new(remember.into_iter().collect()),
     })
 }

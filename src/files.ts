@@ -1,8 +1,10 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { bytes, isMac, uid, write, type Entry, type Progress } from "./api";
+import { bytes, isMac, isSsh, uid, write, type Entry, type Progress } from "./api";
+import { dragEntries, folderAt, isOwnCopy, mark } from "./drag";
 import { active, type Tab } from "./terminal";
+import { settings } from "./settings";
 import { confirm, dialog, fail, h, icon, iconButton, menu, toast } from "./ui";
 
 const join = (d: string, n: string) => (d.endsWith("/") ? d + n : `${d}/${n}`);
@@ -39,7 +41,7 @@ pathInput.onkeydown = (e) => { if (e.key === "Enter") void load(pathInput.value.
 
 export function filesView(): HTMLElement {
   const t = active;
-  if (!t?.session) {
+  if (!t || !isSsh(t.session)) {
     shown = null;
     return h("p", { className: "empty" }, "Apri una sessione SSH per vedere i suoi file.");
   }
@@ -91,6 +93,16 @@ function render() {
         h("small", {}, e.mtime ? fmt.format(e.mtime * 1000) : ""),
       );
       row.onclick = (ev) => select(i, ev);
+      row.onpointerdown = (ev) => {
+        const connId = shown?.connId;
+        if (connId) dragEntries(ev, {
+          connId,
+          begin: () => {
+            if (!selected.has(e.path)) select(i, ev, true);
+            return entries.filter((x) => selected.has(x.path));
+          },
+        });
+      };
       row.ondblclick = () => openEntry(e);
       row.oncontextmenu = (ev) => {
         if (!selected.has(e.path)) select(i, ev, true);
@@ -138,7 +150,7 @@ list.onkeydown = (e) => {
 
 function openEntry(e: Entry) {
   if (e.isDir) void load(e.path);
-  else edit(e.path).catch(fail);
+  else if (shown) edit(shown.connId, e.path, load).catch(fail);
 }
 
 function context(ev: MouseEvent) {
@@ -146,6 +158,7 @@ function context(ev: MouseEvent) {
   const one = picked.length === 1 ? picked[0] : null;
   menu(ev, [
     ...(one ? [[one.isDir ? "Apri" : "Modifica", () => openEntry(one)] as [string, () => void]] : []),
+    ...(one && !one.isDir && shown ? [["Modifica con il tuo editor", () => editOutside(shown!.connId, one.path, load)] as [string, () => void]] : []),
     ["Scarica…", () => download(picked.map((e) => e.path))],
     ...(one
       ? ([
@@ -237,9 +250,10 @@ async function remove(items: Entry[]) {
 
 // ---- trasferimenti ----
 
-async function transfer(upload: boolean, paths: string[], dest: string) {
-  if (!shown || !paths.length) return;
-  const { tab, connId } = shown;
+/** Trasferisce con avanzamento e annullamento; `true` se riuscito. */
+export async function transfer(connId: string, upload: boolean, paths: string[], dest: string, quiet = false): Promise<boolean> {
+  if (!paths.length) return false;
+  let ok = false;
   const id = uid();
   const name = paths.length === 1 ? baseName(paths[0]) : `${paths.length} elementi`;
   const meter = h("progress", { max: 1 });
@@ -263,18 +277,19 @@ async function transfer(upload: boolean, paths: string[], dest: string) {
   try {
     const p = await invoke<Progress>("sftp_transfer", { connId, id, upload, paths, dest, onProgress });
     const skipped = p.skipped ? ` ${p.skipped} elementi saltati (link o file speciali).` : "";
-    toast(`${upload ? "Caricato" : "Scaricato"}: ${name}, ${bytes(p.done)}.${skipped}`);
+    ok = true;
+    if (!quiet || skipped) toast(`${upload ? "Caricato" : "Scaricato"} in ${baseName(dest) || dest}: ${name}, ${bytes(p.done)}.${skipped}`);
   } catch (e) {
     fail(e);
   } finally {
     row.remove();
   }
-  if (upload && shown?.tab === tab && tab.path === dest) await load();
+  return ok;
 }
 
 async function download(paths: string[]) {
   const dest = await open({ directory: true, title: "Scarica in" });
-  if (dest) await transfer(false, paths, dest);
+  if (dest && shown) await transfer(shown.connId, false, paths, dest);
 }
 
 async function pickUpload(directory: boolean) {
@@ -282,10 +297,26 @@ async function pickUpload(directory: boolean) {
   if (p) await upload(p);
 }
 
-export async function upload(paths: string[]) {
+export const hover = (x?: number, y?: number) => mark(list, entries, x, y);
+
+export async function upload(paths: string[], x = -1, y = -1) {
+  if (isOwnCopy(paths)) return;
   if (!shown) return;
-  const dest = shown.tab.path;
-  const names = new Set(entries.map((e) => e.name));
+  const { tab, connId } = shown;
+  if (!tab.path) return fail("Attendi che la cartella del server sia caricata");
+  const dest = folderAt(list, entries, x, y)?.folder?.path ?? tab.path;
+  try {
+    const there = dest === tab.path ? entries : (await invoke<{ entries: Entry[] }>("sftp_list", { connId, path: dest })).entries;
+    await uploadTo(connId, paths, dest, there.map((e) => e.name));
+  } catch (e) {
+    return fail(e);
+  }
+  if (shown?.tab === tab && tab.path === dest) await load();
+}
+
+/** Carica in `dest`, chiedendo prima di sostituire qualcosa. */
+export async function uploadTo(connId: string, paths: string[], dest: string, existing: string[]) {
+  const names = new Set(existing);
   const clash = paths.map(baseName).filter((n) => names.has(n));
   if (clash.length) {
     const ok = await confirm(
@@ -295,16 +326,56 @@ export async function upload(paths: string[]) {
     );
     if (!ok) return;
   }
-  await transfer(true, paths, dest);
+  await transfer(connId, true, paths, dest);
 }
 
 export const canDrop = () => !!shown && root.isConnected;
 
+// ---- editor esterno ----
+
+/** Apre il file nell'editor dell'utente e ricarica sul server ogni salvataggio. */
+export async function editOutside(connId: string, path: string, onSaved: () => void) {
+  const id = uid();
+  const info = h("small", {}, "Apertura…");
+  /** Chiuso dall'utente, non dalla connessione. */
+  let mine = false;
+  const force = h("button", { type: "button", hidden: true }, "Sostituisci sul server");
+  force.onclick = () => {
+    force.hidden = true;
+    void invoke("edit_force", { id });
+  };
+  const row = h("div", { className: "transfer" },
+    h("span", { className: "name", title: path }, `✎ ${baseName(path)}`),
+    iconButton("close", "Smetti di seguire il file", () => { mine = true; void invoke("transfer_cancel", { id }); }),
+    info, force);
+  document.getElementById("transfers")!.append(row);
+  const onEvent = new Channel<{ state: "open" | "saved" | "conflict" | "error" | "closed"; detail: string }>();
+  onEvent.onmessage = ({ state, detail }) => {
+    force.hidden = state !== "conflict";
+    if (state === "open") info.textContent = "Ogni salvataggio va sul server";
+    else if (state === "saved") {
+      info.textContent = `Salvato sul server alle ${new Date().toLocaleTimeString("it")}`;
+      onSaved();
+    } else if (state === "conflict") {
+      info.textContent = `${detail}. La tua versione non è stata inviata.`;
+      toast(`${baseName(path)}: ${detail}`, true);
+    } else if (detail) {
+      info.textContent = detail;
+      fail(detail);
+    } else if (!mine) fail(`${baseName(path)} non è più collegato al server: i prossimi salvataggi restano su questo computer.`);
+  };
+  try {
+    await invoke("edit_external", { connId, id, path, editor: settings.editor, onEvent });
+  } catch (e) {
+    fail(e);
+  } finally {
+    row.remove();
+  }
+}
+
 // ---- editor ----
 
-async function edit(path: string) {
-  if (!shown) return;
-  const { connId } = shown;
+export async function edit(connId: string, path: string, onSaved: () => void) {
   const text = await invoke<string>("sftp_read_text", { connId, path });
   // Una textarea converte i fine riga in \n: si ripristinano al salvataggio.
   const lf = text.replace(/\r\n/g, "\n");
@@ -323,7 +394,7 @@ async function edit(path: string) {
       await invoke("sftp_write_text", { connId, path, text: crlf ? now.replace(/\n/g, "\r\n") : now });
       saved = now;
       state.textContent = "Salvato";
-      void load();
+      onSaved();
     } catch (e) {
       fail(e);
     }

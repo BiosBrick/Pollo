@@ -44,6 +44,8 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libdbus-1-dev patchelf openssh-server
           sudo mkdir -p /run/sshd
       - run: npm ci
+      - name: Controllo licenze
+        run: npm run licenze -- --verifica
       - run: npm run build
       - run: cargo test --locked
         working-directory: src-tauri
@@ -58,4 +60,3 @@ jobs:
             src-tauri/target/release/bundle/**/*-setup.exe
             src-tauri/target/release/bundle/**/*.deb
             src-tauri/target/release/bundle/**/*.rpm
-            src-tauri/target/release/bundle/**/*.AppImage

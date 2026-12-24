@@ -10,6 +10,8 @@ use crate::tunnel::TunnelSpec;
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Session {
+    /// "ssh" (anche se vuoto), "telnet", "serial", "vnc" oppure "rdp"
+    pub protocol: String,
     /// Vuoto per le connessioni rapide non salvate.
     pub id: String,
     pub name: String,
@@ -23,10 +25,34 @@ pub struct Session {
     /// Id della sessione da usare come jump host.
     pub jump: String,
     pub tunnels: Vec<TunnelSpec>,
+    pub x11: bool,
+    pub agent_forward: bool,
+    /// Velocità della porta seriale (il percorso è in `host`).
+    pub baud: u32,
+    // Catalogo
+    pub tags: Vec<String>,
+    /// "", "dev", "test" oppure "prod"
+    pub env: String,
+    pub favorite: bool,
+    pub notes: String,
+    /// Comando scritto nella shell appena aperta.
+    pub start_command: String,
+    /// "terminal" (anche se vuoto), "files" oppure "server"
+    pub open_with: String,
+}
+
+impl Session {
+    pub fn is_ssh(&self) -> bool {
+        self.protocol.is_empty() || self.protocol == "ssh"
+    }
+}
+
+pub fn dir() -> Res<PathBuf> {
+    Ok(dirs::config_dir().ok_or("Cartella di configurazione non trovata")?.join("PolloSsh"))
 }
 
 pub fn file() -> Res<PathBuf> {
-    Ok(dirs::config_dir().ok_or("Cartella di configurazione non trovata")?.join("PolloSsh/sessions.json"))
+    Ok(dir()?.join("sessions.json"))
 }
 
 pub fn load(path: &Path) -> Res<Vec<Session>> {
@@ -38,10 +64,28 @@ pub fn load(path: &Path) -> Res<Vec<Session>> {
 }
 
 pub fn save(path: &Path, sessions: &[Session]) -> Res<()> {
+    write(path, &serde_json::to_vec_pretty(sessions).map_err(err)?)
+}
+
+/// Scrittura atomica: un'interruzione non lascia file a metà.
+pub fn write(path: &Path, data: &[u8]) -> Res<()> {
     std::fs::create_dir_all(path.parent().ok_or("Percorso non valido")?).map_err(err)?;
     let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(sessions).map_err(err)?).map_err(err)?;
+    std::fs::write(&tmp, data).map_err(err)?;
     std::fs::rename(&tmp, path).map_err(err)
+}
+
+/// Aggiunge sessioni esportate altrove, con nuovi id e jump host coerenti.
+pub fn merge(all: &mut Vec<Session>, mut new: Vec<Session>) -> usize {
+    let ids: std::collections::HashMap<String, String> =
+        new.iter().map(|s| (s.id.clone(), uuid::Uuid::new_v4().to_string())).collect();
+    for s in &mut new {
+        s.id = ids[&s.id].clone();
+        s.jump = ids.get(&s.jump).cloned().unwrap_or_default();
+    }
+    let n = new.len();
+    all.extend(new);
+    n
 }
 
 /// Catena di sessioni dal primo jump host alla destinazione.
@@ -57,6 +101,9 @@ pub fn chain(target: Session, all: &[Session]) -> Res<Vec<Session>> {
             return Err("I jump host formano un ciclo".into());
         }
         let next = all.iter().find(|s| &s.id == jump).ok_or("Il jump host non esiste più")?;
+        if !next.is_ssh() {
+            return Err("Un jump host deve essere una sessione SSH".into());
+        }
         hops.push(next.clone());
     }
 }
@@ -126,6 +173,8 @@ pub fn parse_ssh_config(text: &str, default_user: &str) -> Vec<Session> {
                             s.key_path = unquoted.clone();
                             s.auth = "key".into();
                         }
+                        "forwardx11" => s.x11 = unquoted.eq_ignore_ascii_case("yes"),
+                        "forwardagent" => s.agent_forward = unquoted.eq_ignore_ascii_case("yes"),
                         // Per ora il nome: risolto in id più sotto.
                         "proxyjump" if unquoted != "none" => s.jump = unquoted.clone(),
                         _ => {}

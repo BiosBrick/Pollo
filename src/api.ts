@@ -8,7 +8,11 @@ export interface TunnelSpec {
   targetPort: number;
 }
 
+export type Protocol = "ssh" | "telnet" | "serial" | "vnc" | "rdp";
+
 export interface Session {
+  /** Vuoto nelle sessioni della prima versione: vale "ssh". */
+  protocol: Protocol | "";
   id: string;
   name: string;
   folder: string;
@@ -19,7 +23,18 @@ export interface Session {
   keyPath: string;
   jump: string;
   tunnels: TunnelSpec[];
+  x11: boolean;
+  agentForward: boolean;
+  baud: number;
+  tags: string[];
+  env: "" | "dev" | "test" | "prod";
+  favorite: boolean;
+  notes: string;
+  startCommand: string;
+  openWith: "" | "terminal" | "files" | "server";
 }
+
+export const ENVS: Record<string, string> = { dev: "Sviluppo", test: "Test", prod: "Produzione" };
 
 export interface Entry {
   name: string;
@@ -64,15 +79,36 @@ export const uid = () => crypto.randomUUID();
 
 export function emptySession(): Session {
   return {
-    id: "", name: "", folder: "", host: "", port: 22, user: "",
-    auth: "auto", keyPath: "", jump: "", tunnels: [],
+    protocol: "ssh", id: "", name: "", folder: "", host: "", port: 22, user: "",
+    auth: "auto", keyPath: "", jump: "", tunnels: [], x11: false, agentForward: false, baud: 115200,
+    tags: [], env: "", favorite: false, notes: "", startCommand: "", openWith: "",
   };
 }
 
-export const label = (s: Session) => s.name || `${s.user}@${s.host}`;
+export const PORTS: Record<Protocol, number> = { ssh: 22, telnet: 23, serial: 0, vnc: 5900, rdp: 3389 };
+export const protocol = (s: Session): Protocol => s.protocol || "ssh";
+export const isSsh = (s: Session | null | undefined): s is Session => !!s && protocol(s) === "ssh";
 
-/** Interpreta `utente@host:porta` (anche `ssh utente@host -p porta`). */
+/** Indirizzo leggibile, es. `utente@host:2222` o `vnc host:5901`. */
+export function address(s: Session): string {
+  const p = protocol(s);
+  if (p === "serial") return `${s.host}, ${s.baud} baud`;
+  const user = s.user ? `${s.user}@` : "";
+  const port = s.port === PORTS[p] ? "" : `:${s.port}`;
+  return `${p === "ssh" ? "" : `${p} `}${user}${s.host}${port}`;
+}
+
+export const label = (s: Session) => s.name || address(s);
+
+/** Interpreta `utente@host:porta`, `ssh utente@host -p porta`, `vnc://host`, `telnet://host:porta`. */
 export function parseTarget(text: string): Session | null {
+  const url = /^(telnet|vnc|rdp):\/\/(?:([^\s@/]+)@)?(\[[0-9a-fA-F:]+\]|[^\s:@/]+)(?::(\d{1,5}))?\/?$/.exec(text.trim());
+  if (url) {
+    const kind = url[1] as Protocol;
+    const n = url[4] ? +url[4] : PORTS[kind];
+    if (n < 1 || n > 65535) return null;
+    return { ...emptySession(), protocol: kind, user: url[2] ?? "", host: url[3].replace(/^\[|\]$/g, ""), port: n };
+  }
   let t = text.trim().replace(/^ssh(:\/\/|\s+)/, "");
   let port = 22;
   t = t.replace(/\s*-p\s*(\d+)\s*/, (_, p) => ((port = +p), " ")).trim();
@@ -81,6 +117,21 @@ export function parseTarget(text: string): Session | null {
   if (m[3]) port = +m[3];
   if (port < 1 || port > 65535) return null;
   return { ...emptySession(), user: m[1], host: m[2].replace(/^\[|\]$/g, ""), port };
+}
+
+/** Aggiunge un consiglio in parole semplici agli errori più comuni. */
+export function explain(e: unknown): string {
+  const t = String(e);
+  const hints: [RegExp, string][] = [
+    [/lookup|resolve|nodename|name or service|host.*(unknown|not known|sconosciuto)/i, "L'indirizzo non esiste o manca la connessione a internet. Controlla che il nome sia scritto bene."],
+    [/refused/i, "Il computer risponde, ma non accetta connessioni su questa porta. Controlla la porta e che il servizio sia attivo."],
+    [/non risponde|timed? ?out|tempo scaduto/i, "Il computer non risponde. Può essere spento, fuori dalla tua rete o protetto da un firewall o una VPN."],
+    [/unreachable|no route/i, "Il computer non è raggiungibile da questa rete. Se serve una VPN, attivala e riprova."],
+    [/accesso negato/i, "Utente, password o chiave non sono corretti."],
+    [/no common|algorithm/i, "Il server usa metodi di cifratura troppo vecchi o non compatibili."],
+  ];
+  const hint = hints.find(([r]) => r.test(t))?.[1];
+  return hint ? `${t}\n${hint}` : t;
 }
 
 // I tasti devono arrivare in ordine: un solo invio alla volta, e nel

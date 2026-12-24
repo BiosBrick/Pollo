@@ -38,6 +38,44 @@ pub struct Progress {
     pub skipped: u32,
 }
 
+#[derive(Serialize)]
+pub struct LocalListing {
+    pub path: String,
+    pub parent: Option<String>,
+    pub entries: Vec<Entry>,
+}
+
+/// Cartella di questo computer; vuoto = cartella personale.
+pub fn local_list(path: &str) -> Res<LocalListing> {
+    let dir = if path.is_empty() { dirs::home_dir().ok_or("Cartella personale non trovata")? } else { PathBuf::from(path) };
+    let mut entries = vec![];
+    for e in std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten() {
+        let Ok(link) = e.path().symlink_metadata() else { continue };
+        let meta = e.path().metadata().unwrap_or_else(|_| link.clone());
+        let mtime = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs() as u32);
+        entries.push(Entry {
+            name: e.file_name().to_string_lossy().into_owned(),
+            path: e.path().to_string_lossy().into_owned(),
+            is_dir: meta.is_dir(),
+            is_link: link.is_symlink(),
+            size: meta.len(),
+            mtime,
+            mode: None,
+            perms: String::new(),
+        });
+    }
+    entries.sort_by_key(|e| (!e.is_dir, e.name.to_lowercase()));
+    Ok(LocalListing {
+        path: dir.to_string_lossy().into_owned(),
+        parent: dir.parent().map(|p| p.to_string_lossy().into_owned()),
+        entries,
+    })
+}
+
 pub fn join(dir: &str, name: &str) -> String {
     if dir.ends_with('/') { format!("{dir}{name}") } else { format!("{dir}/{name}") }
 }
@@ -125,15 +163,19 @@ pub async fn write_text(conn: &Conn, path: &str, text: &str) -> Res<()> {
     conn.sftp().await?.write(path, text.as_bytes()).await.map_err(err)
 }
 
-struct Job<'a> {
+pub(crate) struct Job<'a> {
     cancel: &'a AtomicBool,
     report: &'a (dyn Fn(Progress) + Send + Sync),
     last: Instant,
-    p: Progress,
+    pub p: Progress,
 }
 
-impl Job<'_> {
-    async fn copy(
+impl<'a> Job<'a> {
+    pub fn new(cancel: &'a AtomicBool, report: &'a (dyn Fn(Progress) + Send + Sync)) -> Self {
+        Job { cancel, report, last: Instant::now(), p: Progress::default() }
+    }
+
+    pub async fn copy(
         &mut self,
         r: &mut (impl AsyncRead + Unpin),
         w: &mut (impl AsyncWrite + Unpin),
@@ -158,7 +200,7 @@ impl Job<'_> {
 }
 
 /// Nomi arrivati dal server: non devono poter uscire dalla cartella scelta.
-fn safe_name(name: &str) -> bool {
+pub(crate) fn safe_name(name: &str) -> bool {
     let windows_bad = cfg!(windows) && name.contains(['\\', ':', '*', '?', '"', '<', '>', '|']);
     !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\0']) && !windows_bad
 }
@@ -187,7 +229,7 @@ pub async fn download(
     report: &(dyn Fn(Progress) + Send + Sync),
 ) -> Res<Progress> {
     let sftp = conn.sftp().await?;
-    let mut job = Job { cancel, report, last: Instant::now(), p: Progress::default() };
+    let mut job = Job::new(cancel, report);
     // Prima si elenca tutto, per avere un totale attendibile.
     let mut files = vec![];
     let mut dirs = vec![];
@@ -255,7 +297,7 @@ pub async fn download(
     Ok(job.p)
 }
 
-async fn ensure_dir(sftp: &SftpSession, path: &str) -> Res<()> {
+pub(crate) async fn ensure_dir(sftp: &SftpSession, path: &str) -> Res<()> {
     if let Err(e) = sftp.create_dir(path).await {
         let exists = sftp.metadata(path).await.map(|m| m.is_dir()).unwrap_or(false);
         if !exists {
@@ -274,7 +316,7 @@ pub async fn upload(
     report: &(dyn Fn(Progress) + Send + Sync),
 ) -> Res<Progress> {
     let sftp = conn.sftp().await?;
-    let mut job = Job { cancel, report, last: Instant::now(), p: Progress::default() };
+    let mut job = Job::new(cancel, report);
     let mut files = vec![];
     let mut dirs = vec![];
     for p in paths {
@@ -309,7 +351,7 @@ pub async fn upload(
             w.close().await.map_err(err)
         }
         .await;
-        result.map_err(|e: String| format!("{remote}: {e}"))?;
+        result.map_err(|e: String| format!("{remote}: {e}. Il file sul server può essere incompleto: caricalo di nuovo"))?;
     }
     (report)(job.p.clone());
     Ok(job.p)

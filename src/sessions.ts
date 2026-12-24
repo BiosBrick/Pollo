@@ -1,10 +1,29 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import { emptySession, label, parseTarget, uid, type Session, type TunnelSpec } from "./api";
-import { active, openTab, tabs } from "./terminal";
-import { confirm, dialog, fail, h, icon, iconButton, menu, toast } from "./ui";
+import { address, emptySession, ENVS, isSsh, label, parseTarget, PORTS, protocol, uid, type Protocol, type Session, type TunnelSpec } from "./api";
+import { active, openHooks, openSession, openTab, tabs } from "./terminal";
+import { confirm, dialog, fail, h, icon, iconButton, menu, toast, type MenuItem } from "./ui";
 
 let sessions: Session[] = [];
+/** Avvisati a ogni cambiamento del catalogo. */
+export const changeHooks: (() => void)[] = [];
+
+export let usage: Record<string, { last: number; count: number }> = {};
+export async function loadUsage() {
+  usage = (await invoke<typeof usage | null>("data_load", { name: "usage" })) ?? {};
+  changeHooks.forEach((f) => f());
+}
+openHooks.push((s) => {
+  if (!s.id) return;
+  usage[s.id] = { last: Date.now(), count: (usage[s.id]?.count ?? 0) + 1 };
+  invoke("data_save", { name: "usage", value: usage }).catch(fail);
+});
+
+/** Salva più sessioni insieme. */
+export async function updateSessions(list: Session[]) {
+  await invoke("sessions_update", { sessions: list });
+  await reload();
+}
 const closedFolders = new Set<string>(JSON.parse(localStorage.closedFolders ?? "[]"));
 const search = h("input", {
   type: "search", placeholder: "Cerca o utente@host", spellcheck: false, "aria-label": "Cerca sessioni o connetti",
@@ -28,16 +47,21 @@ const view = h(
 );
 
 export const sessionsView = () => view;
-export const focusSearch = () => search.select();
+export const allSessions = () => sessions;
 
 export async function reload() {
   sessions = await invoke<Session[]>("sessions_list");
   render();
+  changeHooks.forEach((f) => f());
 }
+
+/** Testo in cui cercare: anche tag, ambiente e note. */
+export const haystack = (s: Session) =>
+  `${s.name} ${s.folder} ${address(s)} ${s.tags.join(" ")} ${ENVS[s.env] ?? ""} ${s.notes}`.toLowerCase();
 
 function matches(): Session[] {
   const q = search.value.trim().toLowerCase();
-  return sessions.filter((s) => `${s.name} ${s.folder} ${s.user}@${s.host}`.toLowerCase().includes(q));
+  return sessions.filter((s) => haystack(s).includes(q));
 }
 
 function render() {
@@ -51,22 +75,29 @@ function render() {
   if (quick) {
     out.push(
       h("button", { className: "quick", type: "button", onclick: () => connectQuick(quick) },
-        `Connetti a ${quick.user}@${quick.host}${quick.port === 22 ? "" : `:${quick.port}`}`),
+        `Connetti a ${address(quick)}`),
     );
   }
-  for (const [name, items] of [...folders].sort(([a], [b]) => a.localeCompare(b))) {
-    const rows = items.map(row);
-    if (!name) {
-      out.push(...rows);
-      continue;
-    }
-    const det = h("details", { open: !!search.value || !closedFolders.has(name) }, h("summary", {}, name), ...rows);
+  // "Clienti/Acme" diventa una cartella dentro l'altra.
+  const branches = new Map<string, HTMLElement>();
+  const branch = (path: string): HTMLElement => {
+    const known = branches.get(path);
+    if (known) return known;
+    const cut = path.lastIndexOf("/");
+    const det = h("details", { open: !!search.value || !closedFolders.has(path) }, h("summary", {}, path.slice(cut + 1)));
     det.ontoggle = () => {
       if (search.value) return;
-      det.open ? closedFolders.delete(name) : closedFolders.add(name);
+      det.open ? closedFolders.delete(path) : closedFolders.add(path);
       localStorage.closedFolders = JSON.stringify([...closedFolders]);
     };
-    out.push(det);
+    branches.set(path, det);
+    if (cut < 0) out.push(det);
+    else branch(path.slice(0, cut)).append(det);
+    return det;
+  };
+  for (const [name, items] of [...folders].sort(([a], [b]) => a.localeCompare(b))) {
+    if (name) branch(name).append(...items.map(row));
+    else out.push(...items.map(row));
   }
   if (!sessions.length && !quick) {
     out.push(h("p", { className: "empty" }, "Nessuna sessione salvata. Scrivi utente@host qui sopra per connetterti subito."));
@@ -79,22 +110,32 @@ function render() {
 function row(s: Session) {
   const el = h(
     "div",
-    { className: "row", tabIndex: 0, role: "button", title: `${s.user}@${s.host}:${s.port}` },
-    icon("term"),
+    { className: "row", tabIndex: 0, role: "button", title: address(s) },
+    icon(["vnc", "rdp"].includes(protocol(s)) ? "screen" : "term"),
     h("span", { className: "name" }, label(s)),
     iconButton("edit", `Modifica ${label(s)}`, (e) => { e.stopPropagation(); void editSession(s); }),
   );
-  el.ondblclick = () => openTab(s);
-  el.onkeydown = (e) => { if (e.key === "Enter" && e.target === el) openTab(s); };
-  el.oncontextmenu = (e) =>
-    menu(e, [
+  el.ondblclick = () => openSession(s);
+  el.onkeydown = (e) => { if (e.key === "Enter" && e.target === el) openSession(s); };
+  el.oncontextmenu = (e) => sessionMenu(e, s);
+  if (s.env) el.dataset.env = s.env;
+  return el;
+}
+
+/** Voci in più aggiunte da altri moduli, es. file e cruscotto. */
+export const menuExtras: ((s: Session) => MenuItem[])[] = [];
+
+export function sessionMenu(e: MouseEvent, s: Session) {
+  menu(e, [
       ["Connetti", () => openTab(s)],
+      ...menuExtras.flatMap((f) => f(s)),
+      null,
+      [s.favorite ? "Togli dai preferiti" : "Aggiungi ai preferiti", () => updateSessions([{ ...s, favorite: !s.favorite }])],
       ["Modifica…", () => editSession(s)],
       ["Duplica…", () => editSession({ ...structuredClone(s), id: "", name: `${label(s)} (copia)` })],
       null,
-      ["Elimina…", () => remove(s)],
-    ]);
-  return el;
+      ["Elimina…", () => removeSessions([s])],
+  ]);
 }
 
 function connectQuick(s: Session) {
@@ -109,7 +150,7 @@ search.onkeydown = (e) => {
   const quick = parseTarget(search.value);
   const found = matches();
   if (quick) connectQuick(quick);
-  else if (search.value && found.length === 1) openTab(found[0]);
+  else if (search.value && found.length === 1) openSession(found[0]);
 };
 
 export async function importConfig() {
@@ -122,60 +163,130 @@ export async function importConfig() {
   }
 }
 
-async function remove(s: Session) {
-  if (!(await confirm(`Eliminare ${label(s)}?`, "Vengono rimosse la sessione e la password salvata.", "Elimina"))) return;
-  try {
-    await invoke("session_delete", { id: s.id });
-  } catch (e) {
-    fail(e);
-  }
+export async function removeSessions(list: Session[]) {
+  const what = list.length === 1 ? label(list[0]) : `${list.length} connessioni`;
+  if (!(await confirm(`Eliminare ${what}?`, "Vengono rimosse dal catalogo, insieme alle password salvate. I server non vengono toccati.", "Elimina"))) return;
+  const errors = new Set<string>();
+  for (const s of list) await invoke("session_delete", { id: s.id }).catch((e) => errors.add(String(e)));
+  errors.forEach(fail);
   await reload();
 }
 
-export async function editSession(s: Session = emptySession()) {
+export const folders = () => [...new Set(sessions.map((s) => s.folder).filter(Boolean))].sort();
+export const allTags = () => [...new Set(sessions.flatMap((s) => s.tags))].sort((a, b) => a.localeCompare(b));
+export const parseTags = (t: string) => [...new Set(t.split(",").map((x) => x.trim()).filter(Boolean))];
+/** Toglie spazi e barre superflue: " Clienti / Acme/" diventa "Clienti/Acme". */
+export const cleanFolder = (t: string) => t.split("/").map((x) => x.trim()).filter(Boolean).join("/");
+
+/** Salva nel catalogo la connessione rapida di una scheda, senza interromperla. */
+export async function saveTab(tab: NonNullable<typeof active>) {
+  const saved = tab.session && (await editSession(tab.session));
+  if (!saved) return;
+  tab.session = structuredClone(saved);
+  usage[saved.id] = { last: Date.now(), count: 1 };
+  await invoke("data_save", { name: "usage", value: usage }).catch(fail);
+  tab.changed();
+  toast("Connessione salvata nel catalogo");
+}
+
+export async function editSession(s: Session = emptySession()): Promise<Session | null> {
+  const kind = protocol(s);
+  const ports = await invoke<string[]>("serial_ports").catch(() => [] as string[]);
+  if (kind === "serial" && s.host && !ports.includes(s.host)) ports.unshift(s.host);
+  type Values = Record<string, string>;
+  const ssh = (v: Values) => v.protocol === "ssh";
+  const net = (v: Values) => v.protocol !== "serial";
   const r = await dialog({
-    title: s.id ? "Modifica sessione" : "Nuova sessione",
+    title: s.id ? "Modifica connessione" : "Salva una connessione",
     ok: "Salva",
     fields: [
-      { name: "host", label: "Host", value: s.host, required: true, placeholder: "server.esempio.it" },
-      { name: "port", label: "Porta", value: String(s.port), type: "number", required: true },
-      { name: "user", label: "Utente", value: s.user, required: true },
-      { name: "name", label: "Nome", value: s.name, placeholder: "Facoltativo" },
-      { name: "folder", label: "Cartella", value: s.folder, placeholder: "Facoltativa" },
       {
-        name: "auth", label: "Accesso", type: "select", value: s.auth,
+        name: "protocol", label: "Tipo", type: "select", value: kind,
+        options: [["ssh", "SSH"], ["vnc", "Desktop VNC"], ["rdp", "Desktop remoto (RDP)"], ["telnet", "Telnet, non cifrato"], ["serial", "Porta seriale"]],
+      },
+      { name: "host", label: "Host", value: kind === "serial" ? "" : s.host, required: true, placeholder: "server.esempio.it", when: net },
+      {
+        name: "port", label: "Porta", value: s.id || s.port !== PORTS[kind] ? String(s.port) : "", type: "number", when: net,
+        placeholder: "Predefinita", hint: "Vuota = quella standard del tipo scelto",
+      },
+      {
+        name: "device", label: "Porta seriale", type: "select", value: kind === "serial" ? s.host : ports[0], required: true,
+        when: (v) => !net(v), options: ports.length ? ports.map((p) => [p, p] as [string, string]) : [["", "Nessuna porta trovata"]],
+      },
+      {
+        name: "baud", label: "Velocità", type: "select", value: String(s.baud || 115200), when: (v) => !net(v),
+        options: [...new Set([300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600, s.baud || 115200])]
+          .sort((a, b) => a - b).map((b) => [String(b), `${b} baud`] as [string, string]),
+      },
+      { name: "user", label: "Utente", value: s.user, required: true, when: ssh },
+      { name: "user2", label: "Utente", value: s.user, placeholder: "Facoltativo", when: (v) => v.protocol === "rdp" || v.protocol === "vnc" },
+      { name: "name", label: "Nome", value: s.name, placeholder: "Facoltativo" },
+      {
+        name: "auth", label: "Accesso", type: "select", value: s.auth, when: ssh,
         options: [["auto", "Automatico (agent, chiavi, password)"], ["password", "Password"], ["key", "File di chiave"]],
       },
       {
-        name: "keyPath", label: "Chiave privata", value: s.keyPath, required: true, when: (v) => v.auth === "key",
+        name: "keyPath", label: "Chiave privata", value: s.keyPath, required: true, when: (v) => ssh(v) && v.auth === "key",
         pick: { label: "Sfoglia", run: () => open({ title: "Chiave privata" }) },
       },
       {
-        name: "secret", label: "Password o passphrase", type: "password",
+        name: "secret", label: "Password o passphrase", type: "password", when: (v) => ssh(v) || v.protocol === "vnc",
         placeholder: s.id ? "Lascia vuoto per non cambiarla" : "Facoltativa",
         hint: "Salvata nel portachiavi del sistema, mai su file.",
       },
-      { name: "forget", label: "Dimentica quella salvata", type: "checkbox", when: () => !!s.id },
+      { name: "forget", label: "Dimentica quella salvata", type: "checkbox", when: (v) => !!s.id && (ssh(v) || v.protocol === "vnc") },
+      { name: "folder", label: "Cartella", value: s.folder, placeholder: "Clienti/Acme", suggest: folders(), group: "+Catalogo", hint: "Usa / per creare sottocartelle" },
       {
-        name: "jump", label: "Passa da (jump host)", type: "select", value: s.jump,
-        options: [["", "Connessione diretta"], ...sessions.filter((x) => x.id !== s.id).map((x) => [x.id, label(x)] as [string, string])],
+        name: "env", label: "Ambiente", type: "select", value: s.env, group: "+Catalogo",
+        options: [["", "Non indicato"], ...Object.entries(ENVS)],
+        hint: "In Produzione l'app chiede conferma prima delle operazioni rischiose.",
+      },
+      { name: "tags", label: "Etichette", value: s.tags.join(", "), placeholder: "web, database", group: "+Catalogo", hint: allTags().length ? `Separate da virgola. Già usate: ${allTags().slice(0, 12).join(", ")}` : "Separate da virgola" },
+      { name: "favorite", label: "Tra i preferiti", type: "checkbox", value: s.favorite ? "1" : "", group: "+Catalogo" },
+      { name: "notes", label: "Note", type: "area", value: s.notes, placeholder: "Referente, scadenze, istruzioni. Non scrivere qui le password.", group: "+Catalogo" },
+      {
+        name: "openWith", label: "Quando la apri mostra", type: "select", value: s.openWith || "terminal", when: ssh, group: "Avanzate",
+        options: [["terminal", "Terminale"], ["files", "Gestore file"], ["server", "Cruscotto del server"]],
+      },
+      { name: "startCommand", label: "Comando iniziale", value: s.startCommand, placeholder: "cd /var/www", when: ssh, group: "Avanzate" },
+      { name: "x11", group: "Avanzate", label: "Mostra qui le finestre grafiche (X11)", type: "checkbox", value: s.x11 ? "1" : "", when: ssh, hint: "Attivalo solo per server fidati." },
+      { name: "agentForward", group: "Avanzate", label: "Inoltra ssh-agent", type: "checkbox", value: s.agentForward ? "1" : "", when: ssh, hint: "Il server potrà usare le tue chiavi finché sei connesso." },
+      {
+        name: "jump", group: "Avanzate", label: "Passa da (jump host)", type: "select", value: s.jump, when: net,
+        options: [["", "Connessione diretta"], ...sessions.filter((x) => isSsh(x) && x.id !== s.id).map((x) => [x.id, label(x)] as [string, string])],
       },
     ],
   });
-  if (!r) return;
-  const port = +r.port;
-  if (!Number.isInteger(port) || port < 1 || port > 65535) return fail("La porta deve essere tra 1 e 65535");
+  if (!r) return null;
+  const type = r.protocol as Protocol;
+  const serial = type === "serial";
+  if (serial && !r.device) return fail("Collega un dispositivo seriale e riprova"), null;
+  const port = r.port ? +r.port : PORTS[type];
+  if (!serial && (!Number.isInteger(port) || port < 1 || port > 65535)) return fail("La porta deve essere tra 1 e 65535"), null;
   const session: Session = {
     ...s,
-    host: r.host.trim(), port, user: r.user.trim(), name: r.name.trim(), folder: r.folder.trim(),
-    auth: r.auth as Session["auth"], keyPath: r.keyPath.trim(), jump: r.jump,
+    protocol: type, baud: +r.baud, x11: !!r.x11, agentForward: !!r.agentForward,
+    host: serial ? r.device : r.host.trim(), port: serial ? 0 : port,
+    user: type === "ssh" ? r.user.trim() : type === "rdp" || type === "vnc" ? r.user2.trim() : "", name: r.name.trim(), folder: cleanFolder(r.folder),
+    env: r.env as Session["env"], tags: parseTags(r.tags), favorite: !!r.favorite, notes: r.notes.trim(),
+    startCommand: r.startCommand.trim(), openWith: r.openWith as Session["openWith"],
+    auth: r.auth as Session["auth"], keyPath: r.keyPath.trim(), jump: serial ? "" : r.jump,
   };
+  return saveSession(session, r.secret ? r.secret : r.forget ? "" : null);
+}
+
+export async function saveSession(session: Session, secret: string | null): Promise<Session | null> {
+  const id = session.id || uid();
   try {
-    await invoke("session_save", { session, secret: r.secret ? r.secret : r.forget ? "" : null });
+    return await invoke<Session>("session_save", { session: { ...session, id }, secret });
   } catch (e) {
     fail(e);
+    // Se manca solo il portachiavi la connessione è comunque salvata.
+    await reload();
+    return sessions.find((x) => x.id === id) ?? null;
+  } finally {
+    await reload();
   }
-  await reload();
 }
 
 // ---- tunnel ----
@@ -191,7 +302,7 @@ function describe(t: TunnelSpec, port?: number) {
 
 export function tunnelsView(): HTMLElement {
   const tab = active;
-  if (!tab?.session) return h("p", { className: "empty" }, "Apri una sessione SSH per gestire i suoi tunnel.");
+  if (!tab || tab.extra || !isSsh(tab.session)) return h("p", { className: "empty" }, "Apri una sessione SSH per gestire i suoi tunnel.");
   const s = tab.session;
   const persist = async () => {
     for (const x of tabs) if (s.id && x.session?.id === s.id && x !== tab) x.session.tunnels = structuredClone(s.tunnels);

@@ -1,10 +1,16 @@
 //! Comandi esposti all'interfaccia.
 
 pub mod files;
+pub mod keys;
+pub mod net;
+pub mod record;
+pub mod server;
 pub mod ssh;
 pub mod store;
+pub mod sync;
 pub mod term;
 pub mod tunnel;
+pub mod x11;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -12,9 +18,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
-use tauri::ipc::{Channel, InvokeResponseBody};
+use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request};
 use tauri::{AppHandle, Emitter, Manager, State};
-use tokio::sync::{oneshot, Notify};
+use tokio::sync::{oneshot, Notify, Semaphore};
 
 use files::Progress;
 use ssh::{err, Answer, Ask, Conn, Env, Hop, Res};
@@ -29,13 +35,21 @@ struct OpenConn {
     tunnels: HashMap<String, Tunnel>,
 }
 
+struct OpenTerm {
+    term: Term,
+    rec: record::Slot,
+}
+
 #[derive(Default)]
 struct App {
     conns: Map<OpenConn>,
     connecting: Map<Arc<Notify>>,
-    terms: Map<Term>,
+    terms: Map<OpenTerm>,
+    fleets: Map<Arc<Notify>>,
     prompts: Map<oneshot::Sender<Option<Answer>>>,
     transfers: Map<Arc<AtomicBool>>,
+    /// Modifiche esterne in conflitto che l'utente ha scelto di forzare.
+    forced: Map<Arc<AtomicBool>>,
     store: Mutex<()>,
 }
 
@@ -87,6 +101,51 @@ fn session_delete(app: State<App>, id: String) -> Res<()> {
     all.retain(|s| s.id != id);
     store::save(&path, &all)?;
     store::delete_secret(&id)
+}
+
+/// Aggiorna più sessioni in una volta sola (tag, cartelle, preferiti…).
+#[tauri::command(async)]
+fn sessions_update(app: State<App>, sessions: Vec<Session>) -> Res<()> {
+    let _guard = app.store.lock().unwrap();
+    let path = store::file()?;
+    let mut all = store::load(&path)?;
+    for s in sessions {
+        if let Some(old) = all.iter_mut().find(|o| o.id == s.id) {
+            *old = s;
+        }
+    }
+    store::save(&path, &all)
+}
+
+#[derive(serde::Deserialize)]
+struct Target {
+    id: String,
+    host: String,
+    port: u16,
+}
+
+/// Millisecondi per aprire una connessione TCP, o `None` se non risponde.
+#[tauri::command]
+async fn probe(targets: Vec<Target>) -> Res<HashMap<String, Option<u64>>> {
+    let slots = Arc::new(Semaphore::new(32));
+    let mut tasks = tokio::task::JoinSet::new();
+    for t in targets {
+        let slots = slots.clone();
+        tasks.spawn(async move {
+            let _slot = slots.acquire_owned().await;
+            let start = std::time::Instant::now();
+            let open = tokio::net::TcpStream::connect((t.host.as_str(), t.port));
+            let ok = tokio::time::timeout(std::time::Duration::from_secs(4), open).await;
+            (t.id, matches!(ok, Ok(Ok(_))).then(|| start.elapsed().as_millis() as u64))
+        });
+    }
+    let mut out = HashMap::new();
+    while let Some(r) = tasks.join_next().await {
+        if let Ok((id, ms)) = r {
+            out.insert(id, ms);
+        }
+    }
+    Ok(out)
 }
 
 /// Importa da ~/.ssh/config gli host non ancora presenti.
@@ -141,6 +200,37 @@ fn asker(app: AppHandle, conn_id: String) -> ssh::AskFn {
     })
 }
 
+fn env(handle: &AppHandle, conn_id: &str) -> Env {
+    let app = handle.clone();
+    Env {
+        ask: asker(handle.clone(), conn_id.into()),
+        known_hosts: ssh::expand_home("~/.ssh/known_hosts"),
+        use_agent: true,
+        notice: Arc::new(move |m| {
+            let _ = app.emit("notice", m);
+        }),
+    }
+}
+
+/// Salti SSH da percorrere, con i segreti salvati. Per gli altri protocolli
+/// solo i jump host: può essere vuoto.
+async fn hops(session: Session) -> Res<Vec<Hop>> {
+    let ssh = session.is_ssh();
+    let mut chain = store::chain(session, &store::load(&store::file()?)?)?;
+    if !ssh {
+        chain.pop();
+    }
+    // Il portachiavi può mostrare una finestra di sistema: fuori dal runtime.
+    tokio::task::spawn_blocking(move || {
+        chain
+            .into_iter()
+            .map(|session| Hop { secret: store::secret(&session.id), session })
+            .collect()
+    })
+    .await
+    .map_err(err)
+}
+
 #[tauri::command]
 fn prompt_reply(app: State<App>, id: String, answer: Option<Answer>) {
     if let Some(tx) = app.prompts.lock().unwrap().remove(&id) {
@@ -150,22 +240,11 @@ fn prompt_reply(app: State<App>, id: String, answer: Option<Answer>) {
 
 #[tauri::command]
 async fn connect(handle: AppHandle, app: State<'_, App>, conn_id: String, session: Session) -> Res<()> {
-    let all = store::load(&store::file()?)?;
-    let sessions = store::chain(session, &all)?;
-    // Il portachiavi può mostrare una finestra di sistema: fuori dal runtime.
-    let hops = tokio::task::spawn_blocking(move || {
-        sessions
-            .into_iter()
-            .map(|session| Hop { secret: store::secret(&session.id), session })
-            .collect()
-    })
-    .await
-    .map_err(err)?;
-    let env = Env {
-        ask: asker(handle.clone(), conn_id.clone()),
-        known_hosts: ssh::expand_home("~/.ssh/known_hosts"),
-        use_agent: true,
-    };
+    let hops = hops(session).await?;
+    if hops.is_empty() {
+        return Ok(());
+    }
+    let env = env(&handle, &conn_id);
     let cancel = Arc::new(Notify::new());
     app.connecting.lock().unwrap().insert(conn_id.clone(), cancel.clone());
     let result = tokio::select! {
@@ -185,10 +264,25 @@ async fn connect(handle: AppHandle, app: State<'_, App>, conn_id: String, sessio
             let _ = handle.emit("notice", format!("Password non salvata. {e}"));
         }
     }
+    let weak = Arc::downgrade(&conn);
     app.conns
         .lock()
         .unwrap()
-        .insert(conn_id, OpenConn { conn, tunnels: HashMap::new() });
+        .insert(conn_id.clone(), OpenConn { conn, tunnels: HashMap::new() });
+    // Chi non ha un terminale aperto non si accorgerebbe della caduta.
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            let Some(conn) = weak.upgrade() else { return };
+            if conn.handle.is_closed() {
+                // Se l'ha chiusa l'utente non c'è più nulla da avvisare.
+                if handle.state::<App>().conns.lock().unwrap().contains_key(&conn_id) {
+                    let _ = handle.emit("closed", &conn_id);
+                }
+                return;
+            }
+        }
+    });
     Ok(())
 }
 
@@ -210,8 +304,14 @@ async fn disconnect(app: State<'_, App>, conn_id: String) -> Res<()> {
 
 // ---- terminali ----
 
-fn output(ch: Channel<InvokeResponseBody>) -> impl Fn(TermOut) + Send + 'static {
+fn output(ch: Channel<InvokeResponseBody>, rec: record::Slot) -> impl Fn(TermOut) + Send + 'static {
     move |o| {
+        if let TermOut::Data(d) = &o {
+            let mut rec = rec.lock().unwrap();
+            if rec.as_mut().is_some_and(|r| r.output(d).is_err()) {
+                *rec = None; // Disco pieno o rimosso: il terminale continua.
+            }
+        }
         let _ = ch.send(match o {
             TermOut::Data(d) => InvokeResponseBody::Raw(d),
             TermOut::Exit(r) => InvokeResponseBody::Json(serde_json::json!({ "exit": r }).to_string()),
@@ -228,8 +328,9 @@ async fn shell_open(
     rows: u32,
     on_output: Channel<InvokeResponseBody>,
 ) -> Res<()> {
-    let term = app.conn(&conn_id)?.shell(cols, rows, output(on_output)).await?;
-    app.terms.lock().unwrap().insert(term_id, term);
+    let rec = record::Slot::default();
+    let term = app.conn(&conn_id)?.shell(cols, rows, output(on_output, rec.clone())).await?;
+    app.terms.lock().unwrap().insert(term_id, OpenTerm { term, rec });
     Ok(())
 }
 
@@ -241,37 +342,120 @@ async fn local_open(
     rows: u32,
     on_output: Channel<InvokeResponseBody>,
 ) -> Res<()> {
-    let term = term::local(cols, rows, output(on_output))?;
-    app.terms.lock().unwrap().insert(term_id, term);
+    let rec = record::Slot::default();
+    let term = term::local(cols, rows, output(on_output, rec.clone()))?;
+    app.terms.lock().unwrap().insert(term_id, OpenTerm { term, rec });
     Ok(())
+}
+
+/// Telnet, seriale e VNC. Se la sessione ha un jump host, `conn_id` è già connesso.
+#[tauri::command]
+async fn net_open(
+    app: State<'_, App>,
+    conn_id: String,
+    term_id: String,
+    session: Session,
+    cols: u32,
+    rows: u32,
+    on_output: Channel<InvokeResponseBody>,
+) -> Res<()> {
+    let rec = record::Slot::default();
+    let out = output(on_output, rec.clone());
+    let term = if session.protocol == "serial" {
+        net::serial(&session.host, session.baud, out)?
+    } else {
+        let via = if session.jump.is_empty() { None } else { Some(app.conn(&conn_id)?) };
+        let stream = net::dial(via, &session.host, session.port).await?;
+        match session.protocol.as_str() {
+            "telnet" => net::telnet(stream, cols, rows, out),
+            "vnc" => net::raw(stream, out),
+            p => return Err(format!("Protocollo sconosciuto: {p}")),
+        }
+    };
+    app.terms.lock().unwrap().insert(term_id, OpenTerm { term, rec });
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn serial_ports() -> Res<Vec<String>> {
+    net::serial_ports()
+}
+
+/// Password VNC salvata: solo VNC la verifica nell'interfaccia, i segreti SSH
+/// non escono mai dal motore.
+#[tauri::command(async)]
+fn vnc_secret(id: String) -> Res<Option<String>> {
+    let all = store::load(&store::file()?)?;
+    let vnc = all.iter().any(|s| s.id == id && s.protocol == "vnc");
+    Ok(if vnc { store::secret(&id) } else { None })
+}
+
+/// Avvia il client Desktop remoto; `port` è quella di un tunnel locale, se c'è.
+#[tauri::command(async)]
+fn rdp_open(session: Session, port: Option<u16>) -> Res<()> {
+    match port {
+        Some(p) => net::rdp(&session, "127.0.0.1", p),
+        None => net::rdp(&session, &session.host, session.port),
+    }
+}
+
+/// Byte grezzi per VNC: corpo binario, id nell'intestazione.
+#[tauri::command]
+fn pipe_write(app: State<App>, request: Request<'_>) -> Res<()> {
+    let id = request.headers().get("term-id").and_then(|v| v.to_str().ok()).ok_or("id mancante")?;
+    let InvokeBody::Raw(data) = request.body() else { return Err("dati non validi".into()) };
+    if let Some(t) = app.terms.lock().unwrap().get(id) {
+        let _ = t.term.tx.send(TermCmd::Data(data.clone()));
+    }
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn record_start(app: State<App>, id: String, path: PathBuf, cols: u32, rows: u32) -> Res<()> {
+    let terms = app.terms.lock().unwrap();
+    let t = terms.get(&id).ok_or("Terminale chiuso")?;
+    *t.rec.lock().unwrap() = Some(record::Recorder::new(&path, cols, rows)?);
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn record_stop(app: State<App>, id: String) -> Res<()> {
+    let rec = app.terms.lock().unwrap().get(&id).and_then(|t| t.rec.lock().unwrap().take());
+    rec.map_or(Ok(()), |r| r.finish())
 }
 
 #[tauri::command]
 fn term_write(app: State<App>, ids: Vec<String>, data: String) {
     let terms = app.terms.lock().unwrap();
     for t in ids.iter().filter_map(|id| terms.get(id)) {
-        let _ = t.tx.send(TermCmd::Data(data.clone().into_bytes()));
+        let _ = t.term.tx.send(TermCmd::Data(data.clone().into_bytes()));
     }
 }
 
 #[tauri::command]
 fn term_resize(app: State<App>, id: String, cols: u32, rows: u32) {
     if let Some(t) = app.terms.lock().unwrap().get(&id) {
-        let _ = t.tx.send(TermCmd::Resize(cols, rows));
+        let _ = t.term.tx.send(TermCmd::Resize(cols, rows));
+        if let Some(r) = t.rec.lock().unwrap().as_mut() {
+            r.resize(cols, rows);
+        }
     }
 }
 
 #[tauri::command]
 fn term_ack(app: State<App>, id: String, bytes: usize) {
     if let Some(t) = app.terms.lock().unwrap().get(&id) {
-        t.flow.ack(bytes);
+        t.term.flow.ack(bytes);
     }
 }
 
 #[tauri::command]
 fn term_close(app: State<App>, id: String) {
     if let Some(t) = app.terms.lock().unwrap().remove(&id) {
-        t.close();
+        t.term.close();
+        if let Some(r) = t.rec.lock().unwrap().take() {
+            let _ = r.finish();
+        }
     }
 }
 
@@ -280,6 +464,11 @@ fn term_close(app: State<App>, id: String) {
 #[tauri::command]
 async fn sftp_list(app: State<'_, App>, conn_id: String, path: String) -> Res<files::Listing> {
     files::list(&*app.conn(&conn_id)?, &path).await
+}
+
+#[tauri::command(async)]
+fn local_list(path: String) -> Res<files::LocalListing> {
+    files::local_list(&path)
 }
 
 #[tauri::command]
@@ -338,10 +527,177 @@ async fn sftp_transfer(
     result
 }
 
+/// Copie di file del server da consegnare ad altre applicazioni.
+fn drag_root() -> Res<PathBuf> {
+    Ok(dirs::cache_dir().ok_or("Cartella temporanea non trovata")?.join("pollossh").join("trascinati"))
+}
+
+/// Toglie le copie di oltre un giorno: chi le ha ricevute può leggerle in ritardo.
+fn drag_clean(root: &std::path::Path) {
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(86400);
+    for e in std::fs::read_dir(root).into_iter().flatten().flatten() {
+        if e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t < old) {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
+}
+
+#[derive(serde::Serialize)]
+struct DragDir {
+    root: PathBuf,
+    dir: PathBuf,
+}
+
+#[tauri::command]
+async fn drag_dir() -> Res<DragDir> {
+    let root = drag_root()?;
+    drag_clean(&root);
+    let dir = root.join(new_id());
+    std::fs::create_dir_all(&dir).map_err(err)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).map_err(err)?;
+    }
+    Ok(DragDir { root, dir })
+}
+
+/// Durante il trascinamento di sistema la pagina non vede il rilascio del mouse:
+/// senza questo evento ignorerebbe la pressione successiva.
+#[cfg(target_os = "macos")]
+fn release_mouse(window: &tauri::WebviewWindow) {
+    use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType, NSView};
+    let _ = window.with_webview(|w| {
+        // `with_webview` gira nel thread principale e il puntatore è la WKWebView, una NSView.
+        let Some(view) = (unsafe { w.inner().cast::<NSView>().as_ref() }) else { return };
+        let Some(win) = view.window() else { return };
+        let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+            NSEventType::LeftMouseUp,
+            objc2_foundation::NSPoint::new(-1.0, -1.0),
+            NSEventModifierFlags::empty(),
+            0.0,
+            win.windowNumber(),
+            None,
+            0,
+            1,
+            0.0,
+        );
+        if let Some(e) = event {
+            view.mouseUp(&e);
+        }
+    });
+}
+
+/// Consegna file locali al trascinamento del sistema, con il pulsante già premuto.
+#[tauri::command]
+async fn drag_out(window: tauri::WebviewWindow, paths: Vec<PathBuf>) -> Res<()> {
+    // `components` uniforma i separatori, che su Windows arrivano misti.
+    let paths: Vec<PathBuf> = paths.iter().map(|p| p.components().collect()).collect();
+    if let Some(p) = paths.iter().find(|p| !p.is_absolute() || p.symlink_metadata().is_err()) {
+        return Err(format!("File non trovato: {}", p.display()));
+    }
+    let (tx, rx) = oneshot::channel();
+    let w = window.clone();
+    #[cfg(target_os = "macos")]
+    let page = window.clone();
+    window
+        .run_on_main_thread(move || {
+            #[cfg(target_os = "linux")]
+            let handle = match w.gtk_window() {
+                Ok(h) => h,
+                Err(e) => return drop(tx.send(Err(err(e)))),
+            };
+            #[cfg(not(target_os = "linux"))]
+            let handle = w;
+            let image = drag::Image::Raw(include_bytes!("../icons/32x32.png").to_vec());
+            let end = move |_, _| {
+                #[cfg(target_os = "macos")]
+                release_mouse(&page);
+            };
+            let r = drag::start_drag(&handle, drag::DragItem::Files(paths), image, end, drag::Options::default());
+            let _ = tx.send(r.map_err(err));
+        })
+        .map_err(err)?;
+    rx.await.map_err(err)?
+}
+
 #[tauri::command]
 fn transfer_cancel(app: State<App>, id: String) {
     if let Some(c) = app.transfers.lock().unwrap().get(&id) {
         c.store(true, Ordering::Relaxed);
+    }
+}
+
+#[tauri::command]
+async fn sync_plan(
+    app: State<'_, App>,
+    conn_id: String,
+    id: String,
+    local: String,
+    remote: String,
+    upload: bool,
+    skip: Vec<String>,
+) -> Res<sync::Plan> {
+    let conn = app.conn(&conn_id)?;
+    let cancel = Arc::new(AtomicBool::new(false));
+    app.transfers.lock().unwrap().insert(id.clone(), cancel.clone());
+    let result = sync::plan(&conn, &local, &remote, upload, skip, &cancel).await;
+    app.transfers.lock().unwrap().remove(&id);
+    result
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn sync_run(
+    app: State<'_, App>,
+    conn_id: String,
+    id: String,
+    local: String,
+    remote: String,
+    upload: bool,
+    paths: Vec<String>,
+    on_progress: Channel<Progress>,
+) -> Res<Progress> {
+    let conn = app.conn(&conn_id)?;
+    let cancel = Arc::new(AtomicBool::new(false));
+    app.transfers.lock().unwrap().insert(id.clone(), cancel.clone());
+    let report = move |p: Progress| {
+        let _ = on_progress.send(p);
+    };
+    let result = sync::run(&conn, &local, &remote, upload, &paths, &cancel, &report).await;
+    app.transfers.lock().unwrap().remove(&id);
+    result
+}
+
+/// Termina quando l'utente smette di seguire il file (`transfer_cancel`).
+#[tauri::command]
+async fn edit_external(
+    app: State<'_, App>,
+    conn_id: String,
+    id: String,
+    path: String,
+    editor: String,
+    on_event: Channel<sync::EditEvent>,
+) -> Res<()> {
+    let conn = app.conn(&conn_id)?;
+    let stop = Arc::new(AtomicBool::new(false));
+    let force = Arc::new(AtomicBool::new(false));
+    app.transfers.lock().unwrap().insert(id.clone(), stop.clone());
+    app.forced.lock().unwrap().insert(id.clone(), force.clone());
+    let alive = || app.conns.lock().unwrap().contains_key(&conn_id);
+    let out = move |e| {
+        let _ = on_event.send(e);
+    };
+    let result = sync::external(&conn, sync::External { path, editor, stop, force }, alive, out).await;
+    app.transfers.lock().unwrap().remove(&id);
+    app.forced.lock().unwrap().remove(&id);
+    result
+}
+
+#[tauri::command]
+fn edit_force(app: State<App>, id: String) {
+    if let Some(f) = app.forced.lock().unwrap().get(&id) {
+        f.store(true, Ordering::Relaxed);
     }
 }
 
@@ -371,6 +727,181 @@ async fn tunnel_stop(app: State<'_, App>, conn_id: String, id: String) -> Res<()
         tunnel::stop(&conn, t).await;
     }
     Ok(())
+}
+
+// ---- chiavi ----
+
+#[tauri::command(async)]
+fn keys_list() -> Res<Vec<keys::KeyInfo>> {
+    keys::list()
+}
+
+#[tauri::command(async)]
+fn key_generate(name: String, passphrase: String) -> Res<()> {
+    keys::generate(&name, &passphrase)
+}
+
+#[tauri::command]
+async fn key_install(app: State<'_, App>, conn_id: String, public: String) -> Res<()> {
+    keys::install(&*app.conn(&conn_id)?, &public).await
+}
+
+// ---- flotta ----
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FleetEvent {
+    session_id: String,
+    /// "connecting", "running", "done" oppure "error"
+    state: &'static str,
+    code: Option<u32>,
+    output: String,
+}
+
+/// Esegue un comando su più server, al massimo 8 alla volta.
+#[tauri::command]
+async fn fleet_run(
+    handle: AppHandle,
+    app: State<'_, App>,
+    run_id: String,
+    sessions: Vec<Session>,
+    command: String,
+    timeout_secs: u64,
+    on_event: Channel<FleetEvent>,
+) -> Res<()> {
+    let cancel = Arc::new(Notify::new());
+    app.fleets.lock().unwrap().insert(run_id.clone(), cancel.clone());
+    let slots = Arc::new(Semaphore::new(8));
+    let mut tasks = tokio::task::JoinSet::new();
+    for session in sessions {
+        let (slots, command, ch) = (slots.clone(), command.clone(), on_event.clone());
+        let env = env(&handle, &run_id);
+        tasks.spawn(async move {
+            let id = session.id.clone();
+            let send = |state, code, output| {
+                let _ = ch.send(FleetEvent { session_id: id.clone(), state, code, output });
+            };
+            let Ok(_slot) = slots.acquire_owned().await else { return };
+            send("connecting", None, String::new());
+            let result = async {
+                let conn = ssh::connect(hops(session).await?, env).await?;
+                send("running", None, String::new());
+                let limit = std::time::Duration::from_secs(timeout_secs.clamp(1, 3600));
+                let r = tokio::time::timeout(limit, conn.exec_full(&command)).await;
+                conn.disconnect().await;
+                r.map_err(|_| format!("Tempo scaduto dopo {timeout_secs} secondi"))?
+            }
+            .await;
+            match result {
+                Ok((out, code)) => send("done", code, out),
+                Err(e) => send("error", None, e),
+            }
+        });
+    }
+    tokio::select! {
+        _ = async { while tasks.join_next().await.is_some() {} } => {}
+        _ = cancel.notified() => tasks.shutdown().await,
+    }
+    app.fleets.lock().unwrap().remove(&run_id);
+    Ok(())
+}
+
+#[tauri::command]
+fn fleet_cancel(app: State<App>, run_id: String) {
+    if let Some(c) = app.fleets.lock().unwrap().get(&run_id) {
+        c.notify_one();
+    }
+}
+
+// ---- dati dell'interfaccia ----
+
+fn data_file(name: &str) -> Res<PathBuf> {
+    match name {
+        "recipes" | "workspace" | "usage" => Ok(store::dir()?.join(format!("{name}.json"))),
+        _ => Err("Nome non valido".into()),
+    }
+}
+
+#[tauri::command(async)]
+fn data_load(name: String) -> Res<Option<serde_json::Value>> {
+    match std::fs::read(data_file(&name)?) {
+        Ok(b) => serde_json::from_slice(&b).map(Some).map_err(|e| format!("{name}: {e}")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(err(e)),
+    }
+}
+
+#[tauri::command(async)]
+fn data_save(app: State<App>, name: String, value: serde_json::Value) -> Res<()> {
+    let _guard = app.store.lock().unwrap();
+    store::write(&data_file(&name)?, &serde_json::to_vec_pretty(&value).map_err(err)?)
+}
+
+/// Esporta le sessioni. Password e passphrase restano nel portachiavi.
+#[tauri::command(async)]
+fn sessions_export(path: PathBuf) -> Res<usize> {
+    let all = store::load(&store::file()?)?;
+    store::write(&path, &serde_json::to_vec_pretty(&all).map_err(err)?)?;
+    Ok(all.len())
+}
+
+#[tauri::command(async)]
+fn sessions_import(app: State<App>, path: PathBuf) -> Res<usize> {
+    let _guard = app.store.lock().unwrap();
+    let new = store::load(&path)?;
+    let file = store::file()?;
+    let mut all = store::load(&file)?;
+    let n = store::merge(&mut all, new);
+    store::save(&file, &all)?;
+    Ok(n)
+}
+
+/// Licenze del software di terze parti incluso.
+#[tauri::command(async)]
+fn licenses() -> &'static str {
+    include_str!("../../LICENZE-TERZE-PARTI.txt")
+}
+
+// ---- server ----
+
+#[tauri::command]
+async fn server_read(app: State<'_, App>, conn_id: String, what: String) -> Res<String> {
+    server::read(&*app.conn(&conn_id)?, &what).await
+}
+
+#[tauri::command]
+async fn server_act(app: State<'_, App>, conn_id: String, kind: String, target: String, action: String) -> Res<()> {
+    server::act(&*app.conn(&conn_id)?, &kind, &target, &action).await
+}
+
+#[tauri::command]
+async fn server_usage(app: State<'_, App>, conn_id: String, path: String) -> Res<String> {
+    server::usage(&*app.conn(&conn_id)?, &path).await
+}
+
+#[tauri::command]
+async fn server_find(app: State<'_, App>, conn_id: String, path: String, text: String) -> Res<Vec<String>> {
+    server::find(&*app.conn(&conn_id)?, &path, &text).await
+}
+
+/// Apre nel browser un link del terminale. Solo pagine web: altri schemi
+/// potrebbero avviare programmi.
+#[tauri::command(async)]
+fn open_link(app: AppHandle, url: String) -> Res<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let url = tauri::Url::parse(&url).map_err(err)?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err("Si possono aprire solo pagine web".into());
+    }
+    app.opener().open_url(url.as_str(), None::<&str>).map_err(err)
+}
+
+/// Apre nel browser un tunnel locale; da qui non passano altri indirizzi.
+#[tauri::command(async)]
+fn open_local(app: AppHandle, port: u16, https: bool) -> Res<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let scheme = if https { "https" } else { "http" };
+    app.opener().open_url(format!("{scheme}://localhost:{port}"), None::<&str>).map_err(err)
 }
 
 // ---- monitor ----
@@ -414,7 +945,9 @@ fn parse_stats(out: &str) -> Option<Stats> {
 /// Menu macOS senza "Chiudi finestra", così ⌘W chiude il pannello.
 #[cfg(target_os = "macos")]
 fn mac_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
-    use tauri::menu::{MenuBuilder, SubmenuBuilder};
+    use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
+    // L'uscita di sistema salterebbe la conferma: questa chiude la finestra.
+    let quit = MenuItemBuilder::with_id("quit", "Esci da PolloSsh").accelerator("Cmd+Q").build(app)?;
     let main = SubmenuBuilder::new(app, "PolloSsh")
         .about(None)
         .separator()
@@ -422,7 +955,7 @@ fn mac_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
         .hide_others()
         .show_all()
         .separator()
-        .quit()
+        .item(&quit)
         .build()?;
     let edit = SubmenuBuilder::new(app, "Modifica")
         .undo()
@@ -438,11 +971,21 @@ fn mac_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
 }
 
 pub fn run() {
+    if let Ok(root) = drag_root() {
+        drag_clean(&root);
+    }
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
-    let builder = builder.menu(mac_menu);
+    let builder = builder.menu(mac_menu).on_menu_event(|app, e| {
+        if e.id() == "quit" {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.close();
+            }
+        }
+    });
     builder
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .manage(App::default())
         .invoke_handler(tauri::generate_handler![
@@ -451,7 +994,12 @@ pub fn run() {
             shell_open, local_open, term_write, term_resize, term_ack, term_close,
             sftp_list, sftp_mkdir, sftp_rename, sftp_chmod, sftp_delete,
             sftp_read_text, sftp_write_text, sftp_transfer, transfer_cancel,
-            tunnel_start, tunnel_stop, stats
+            tunnel_start, tunnel_stop, stats,
+            net_open, vnc_secret, serial_ports, rdp_open, pipe_write, record_start, record_stop,
+            keys_list, key_generate, key_install, fleet_run, fleet_cancel,
+            sessions_update, probe, local_list, server_read, server_act, open_local,
+            sync_plan, sync_run, edit_external, edit_force, server_usage, server_find, open_link,
+            drag_dir, drag_out, data_load, data_save, sessions_export, sessions_import, licenses
         ])
         .run(tauri::generate_context!())
         .expect("avvio di PolloSsh non riuscito");

@@ -83,18 +83,13 @@ Cartelle, etichette, preferiti e note. I server in produzione si riconoscono dal
 
 ## Installazione
 
-Non c'è ancora una versione pubblicata. Puoi [compilare l'app](#sviluppo) oppure, se hai accesso al repository, scaricare i pacchetti di prova:
-
-1. Apri [Actions](https://github.com/BiosBrick/Pollo/actions/workflows/build.yml) e scegli l'ultima esecuzione riuscita.
-2. In fondo alla pagina, sotto **Artifacts**, scarica quello del tuo sistema.
+Scarica Pollo dall'[ultima versione](https://github.com/BiosBrick/Pollo/releases/latest) e scegli il pacchetto per il tuo sistema. In alternativa puoi [compilare l'app](#sviluppo).
 
 | Sistema | Pacchetti | Stato |
 | --- | --- | --- |
 | macOS (Apple Silicon) | `.dmg` | Provato a mano |
 | Windows | `.msi`, `-setup.exe` | Compilato dalla CI, da provare a mano |
 | Linux | `.deb`, `.rpm` | Compilato e testato dalla CI, da provare a mano |
-
-La CI crea il pacchetto macOS solo per i tag `v*` o con avvio manuale.
 
 > [!NOTE]
 > I pacchetti non sono firmati, quindi Windows e macOS possono mostrare un avviso alla prima apertura.

@@ -83,18 +83,13 @@ Folders, tags, favorites and notes. Production servers stand out with a red edge
 
 ## Installation
 
-There is no published release yet. You can [build the app](#development) or, if you have access to the repository, download the test packages:
-
-1. Open [Actions](https://github.com/BiosBrick/Pollo/actions/workflows/build.yml) and pick the latest successful run.
-2. At the bottom of the page, under **Artifacts**, download the one for your system.
+Download Pollo from the [latest release](https://github.com/BiosBrick/Pollo/releases/latest) and pick the package for your system. You can also [build the app](#development) yourself.
 
 | System | Packages | Status |
 | --- | --- | --- |
 | macOS (Apple Silicon) | `.dmg` | Tested by hand |
 | Windows | `.msi`, `-setup.exe` | Built by CI, not yet tested by hand |
 | Linux | `.deb`, `.rpm` | Built and tested by CI, not yet tested by hand |
-
-CI builds the macOS package only for `v*` tags or when started manually.
 
 > [!NOTE]
 > The packages are not signed, so Windows and macOS may show a warning the first time you open the app.

@@ -1,153 +1,158 @@
 <div align="center">
 
-<h1><img src="docs/copertina.png" width="100%" alt="PolloSsh: terminale, file e controllo dei tuoi server in una sola finestra"></h1>
+<h1><img src="docs/cover.png" width="100%" alt="PolloSsh: terminal, files and server monitoring in a single window"></h1>
 
-[![Build](https://github.com/BiosBrick/Pollo/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/BiosBrick/Pollo/actions/workflows/build.yml) ![Versione 0.1.0](https://img.shields.io/badge/versione-0.1.0-ffd23f?labelColor=17212b) ![Rust](https://img.shields.io/badge/Rust-e5484d?logo=rust&logoColor=white) ![Tauri 2](https://img.shields.io/badge/Tauri_2-2f3e4d?logo=tauri&logoColor=ffd23f) ![TypeScript](https://img.shields.io/badge/TypeScript-3178c6?logo=typescript&logoColor=white)
+[![Build](https://github.com/BiosBrick/Pollo/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/BiosBrick/Pollo/actions/workflows/build.yml) ![Version 0.1.0](https://img.shields.io/badge/version-0.1.0-ffd23f?labelColor=17212b) ![Rust](https://img.shields.io/badge/Rust-e5484d?logo=rust&logoColor=white) ![Tauri 2](https://img.shields.io/badge/Tauri_2-2f3e4d?logo=tauri&logoColor=ffd23f) ![TypeScript](https://img.shields.io/badge/TypeScript-3178c6?logo=typescript&logoColor=white)
 
-**[Funzioni](#funzioni)** &nbsp;·&nbsp; **[Installazione](#installazione)** &nbsp;·&nbsp; **[Primi passi](#primi-passi)** &nbsp;·&nbsp; **[Scorciatoie](#scorciatoie)** &nbsp;·&nbsp; **[Sicurezza](#sicurezza)** &nbsp;·&nbsp; **[Sviluppo](#sviluppo)**
+**English** &nbsp;|&nbsp; [Italiano](README.it.md)
+
+**[Features](#features)** &nbsp;·&nbsp; **[Installation](#installation)** &nbsp;·&nbsp; **[Getting started](#getting-started)** &nbsp;·&nbsp; **[Shortcuts](#shortcuts)** &nbsp;·&nbsp; **[Security](#security)** &nbsp;·&nbsp; **[Development](#development)**
 
 </div>
 
 <br>
 
-PolloSsh riunisce quello che di solito richiede più programmi: terminale SSH, gestore di file, cruscotto dei server e desktop remoti. È pensato per chi sviluppa, per chi amministra server e per chi deve solo caricare un file senza imparare i comandi.
+PolloSsh brings together what usually takes several programs: an SSH terminal, a file manager, a server dashboard and remote desktops. It is made for developers, for system administrators, and for anyone who just needs to upload a file without learning commands.
 
 <table>
 <tr>
-<td width="33%" valign="top"><img src="docs/icone/terminale.svg" width="44" alt=""><br><br><b>Terminale</b><br>Schede, pannelli divisi e riconnessione automatica.</td>
-<td width="33%" valign="top"><img src="docs/icone/file.svg" width="44" alt=""><br><br><b>File</b><br>Trascini, modifichi con il tuo editor e sincronizzi.</td>
-<td width="33%" valign="top"><img src="docs/icone/server.svg" width="44" alt=""><br><br><b>Cruscotto</b><br>CPU, memoria, dischi, servizi e container.</td>
+<td width="33%" valign="top"><img src="docs/icone/terminale.svg" width="44" alt=""><br><br><b>Terminal</b><br>Tabs, split panes and automatic reconnection.</td>
+<td width="33%" valign="top"><img src="docs/icone/file.svg" width="44" alt=""><br><br><b>Files</b><br>Drag and drop, edit in your own editor, sync folders.</td>
+<td width="33%" valign="top"><img src="docs/icone/server.svg" width="44" alt=""><br><br><b>Dashboard</b><br>CPU, memory, disks, services and containers.</td>
 </tr>
 <tr>
-<td width="33%" valign="top"><img src="docs/icone/flotta.svg" width="44" alt=""><br><br><b>Flotta</b><br>Un comando su più server, risposte uguali raggruppate.</td>
-<td width="33%" valign="top"><img src="docs/icone/tunnel.svg" width="44" alt=""><br><br><b>Tunnel</b><br>Apri il <code>localhost</code> del server nel tuo browser.</td>
-<td width="33%" valign="top"><img src="docs/icone/scudo.svg" width="44" alt=""><br><br><b>Sicurezza</b><br>Password nel portachiavi, nessun account, nessuna telemetria.</td>
+<td width="33%" valign="top"><img src="docs/icone/flotta.svg" width="44" alt=""><br><br><b>Fleet</b><br>One command on many servers, identical answers grouped.</td>
+<td width="33%" valign="top"><img src="docs/icone/tunnel.svg" width="44" alt=""><br><br><b>Tunnels</b><br>Open the server's <code>localhost</code> in your browser.</td>
+<td width="33%" valign="top"><img src="docs/icone/scudo.svg" width="44" alt=""><br><br><b>Security</b><br>Passwords in the system keychain, no account, no telemetry.</td>
 </tr>
 </table>
 
-## Funzioni
+> [!IMPORTANT]
+> The app's interface is currently available in Italian only.
 
-### Tutte le connessioni in ordine
+## Features
 
-Cartelle, etichette, preferiti e note. I server in produzione si riconoscono dal bordo rosso.
+### All your connections, organized
 
-<img src="docs/inizio.png" width="100%" alt="Schermata iniziale: connessioni divise per cartella, con preferiti, etichette e ambiente">
+Folders, tags, favorites and notes. Production servers stand out with a red edge.
 
-### Terminale
+<img src="docs/inizio.png" width="100%" alt="Home screen: connections grouped by folder, with favorites, tags and environment">
 
-<img src="docs/terminale.png" width="100%" alt="Due terminali divisi con il pannello dei file del server a sinistra">
+### Terminal
 
-- Schede e pannelli divisi, SSH o locali. I pannelli di una scheda usano la stessa connessione, senza ripetere l'accesso.
-- Riconnessione automatica quando cade la linea e riapertura delle schede precedenti.
-- Scrittura in più terminali insieme, con un avviso sempre visibile.
-- Link cliccabili (⌘ o Ctrl + clic): un `localhost` scritto dal server si apre attraverso un tunnel.
-- Ricerca, registrazione in formato [asciicast](https://docs.asciinema.org/manual/asciicast/v2/) e avviso quando un'operazione lunga smette di scrivere.
+<img src="docs/terminale.png" width="100%" alt="Two split terminals with the server's file panel on the left">
 
-### File
+- Tabs and split panes, over SSH or local. Panes in a tab share one connection, so you sign in once.
+- Automatic reconnection when the line drops, and your previous tabs can be reopened.
+- Type into several terminals at once, with a warning that stays visible.
+- Clickable links (⌘ or Ctrl + click): a `localhost` address printed by the server opens through a tunnel.
+- Search, recording in [asciicast](https://docs.asciinema.org/manual/asciicast/v2/) format, and an alert when a long task stops printing.
 
-<img src="docs/file.png" width="100%" alt="Gestore file a due pannelli: un file viene trascinato su una cartella del server">
+### Files
 
-- Due pannelli, il tuo computer e il server, più un pannello rapido accanto al terminale.
-- Trascinamento da e verso il Finder o Esplora file, anche sopra una sottocartella.
-- Modifica con il tuo editor: ogni salvataggio torna sul server, con un avviso se nel frattempo il file è cambiato.
-- Sincronizzazione di cartelle: vedi prima le differenze e scegli cosa copiare. Non elimina mai nulla.
-- Permessi, ricerca nelle sottocartelle e conferma prima di sostituire un file sul server.
+<img src="docs/file.png" width="100%" alt="Two-pane file manager: a file is being dragged onto a server folder">
+
+- Two panes, your computer and the server, plus a quick panel next to the terminal.
+- Drag and drop to and from Finder or File Explorer, including onto a subfolder.
+- Edit with your own editor: every save goes back to the server, with a warning if the file has changed in the meantime.
+- Folder sync: see the differences first, then choose what to copy. It never deletes anything.
+- Permissions, search in subfolders, and confirmation before replacing a file on the server.
 
 ### Server
 
-<img src="docs/server.png" width="100%" alt="Cruscotto di un server: CPU, memoria, carico, rete e dischi">
+<img src="docs/server.png" width="100%" alt="Server dashboard: CPU, memory, load, network and disks">
 
-- Cruscotto per server Linux: CPU, memoria, rete, dischi, processi e cartelle che occupano più spazio.
-- Servizi systemd e container Docker, con log e riavvio.
-- Elenco delle porte: apri nel browser un servizio remoto con un clic, attraverso SSH.
-- Flotta: un comando su più server; le risposte uguali vengono raggruppate, così le anomalie si notano subito.
-- Ricette: comandi riutilizzabili con variabili `{{nome}}`.
+- Dashboard for Linux servers: CPU, memory, network, disks, processes and the folders using the most space.
+- systemd services and Docker containers, with logs and restart.
+- Port list: open a remote service in your browser with one click, through SSH.
+- Fleet: run one command on many servers; identical answers are grouped, so anomalies stand out.
+- Recipes: reusable commands with `{{name}}` variables.
 
-### Protocolli e accesso
+### Protocols and access
 
-| Area | Cosa è incluso |
+| Area | What's included |
 | --- | --- |
-| **Protocolli** | SSH, SFTP, Telnet, porta seriale, VNC nell'app, RDP con il client del sistema |
-| **Accesso** | ssh-agent (anche Pageant), chiavi, password, codici a due fattori |
-| **Percorso** | Jump host, anche in catena |
-| **Tunnel** | Locali, remoti e SOCKS5, riaperti a ogni connessione |
-| **Catalogo** | Cartelle, etichette, ambiente, preferiti, note, filtri e modifiche in gruppo |
-| **Importazione** | Da `~/.ssh/config`; esportazione delle sessioni senza password |
-| **Chiavi** | Creazione Ed25519 e installazione sul server |
-| **Facoltativi** | X11 forwarding e inoltro di ssh-agent, spenti finché non li attivi |
+| **Protocols** | SSH, SFTP, Telnet, serial port, built-in VNC, RDP through the system client |
+| **Sign-in** | ssh-agent (Pageant too), keys, passwords, two-factor codes |
+| **Route** | Jump hosts, chained if needed |
+| **Tunnels** | Local, remote and SOCKS5, reopened on every connection |
+| **Catalog** | Folders, tags, environment, favorites, notes, filters and bulk edits |
+| **Import** | From `~/.ssh/config`; sessions export without passwords |
+| **Keys** | Ed25519 key creation and installation on the server |
+| **Optional** | X11 forwarding and ssh-agent forwarding, off until you enable them |
 
-## Installazione
+## Installation
 
-Non c'è ancora una versione pubblicata. Puoi [compilare l'app](#sviluppo) oppure, se hai accesso al repository, scaricare i pacchetti di prova:
+There is no published release yet. You can [build the app](#development) or, if you have access to the repository, download the test packages:
 
-1. Apri [Actions](https://github.com/BiosBrick/Pollo/actions/workflows/build.yml) e scegli l'ultima esecuzione riuscita.
-2. In fondo alla pagina, sotto **Artifacts**, scarica quello del tuo sistema.
+1. Open [Actions](https://github.com/BiosBrick/Pollo/actions/workflows/build.yml) and pick the latest successful run.
+2. At the bottom of the page, under **Artifacts**, download the one for your system.
 
-| Sistema | Pacchetti | Stato |
+| System | Packages | Status |
 | --- | --- | --- |
-| macOS (Apple Silicon) | `.dmg` | Provato a mano |
-| Windows | `.msi`, `-setup.exe` | Compilato dalla CI, da provare a mano |
-| Linux | `.deb`, `.rpm` | Compilato e testato dalla CI, da provare a mano |
+| macOS (Apple Silicon) | `.dmg` | Tested by hand |
+| Windows | `.msi`, `-setup.exe` | Built by CI, not yet tested by hand |
+| Linux | `.deb`, `.rpm` | Built and tested by CI, not yet tested by hand |
 
-La CI crea il pacchetto macOS solo per i tag `v*` o con avvio manuale.
+CI builds the macOS package only for `v*` tags or when started manually.
 
 > [!NOTE]
-> I pacchetti non sono firmati, quindi Windows e macOS possono mostrare un avviso alla prima apertura.
+> The packages are not signed, so Windows and macOS may show a warning the first time you open the app.
 
-## Primi passi
+## Getting started
 
-1. Premi **Nuova con guida** e rispondi alle domande. Se hai fretta, scrivi `utente@host` nella ricerca.
-2. Al primo accesso confronta l'impronta del server con quella che conosci, poi conferma.
-3. Premi ⌘K, o Ctrl+Shift+K, per trovare ogni azione, sessione e ricetta.
+1. Press **Nuova con guida** (new, guided) and answer the questions. In a hurry? Type `user@host` in the search box.
+2. On first sign-in, compare the server's fingerprint with the one you know, then confirm.
+3. Press ⌘K, or Ctrl+Shift+K, to find every action, session and recipe.
 
-Usi già OpenSSH? L'app può importare le connessioni da `~/.ssh/config`.
+Already using OpenSSH? The app can import your connections from `~/.ssh/config`.
 
-## Scorciatoie
+## Shortcuts
 
-| Azione | macOS | Windows e Linux |
+| Action | macOS | Windows and Linux |
 | --- | --- | --- |
-| Palette comandi | ⌘K | Ctrl+Shift+K |
-| Le tue connessioni | ⌘O | Ctrl+Shift+O |
-| Terminale locale | ⌘T | Ctrl+Shift+T |
-| Chiudi pannello | ⌘W | Ctrl+Shift+W |
-| Dividi a destra | ⌘D | Ctrl+Shift+D |
-| Dividi in basso | ⌘⇧D | Ctrl+Shift+E |
-| Vai alla scheda 1-9 | ⌘1-9 | Ctrl+Shift+1-9 |
+| Command palette | ⌘K | Ctrl+Shift+K |
+| Your connections | ⌘O | Ctrl+Shift+O |
+| Local terminal | ⌘T | Ctrl+Shift+T |
+| Close pane | ⌘W | Ctrl+Shift+W |
+| Split right | ⌘D | Ctrl+Shift+D |
+| Split down | ⌘⇧D | Ctrl+Shift+E |
+| Go to tab 1-9 | ⌘1-9 | Ctrl+Shift+1-9 |
 
 <details>
-<summary>Tutte le altre</summary>
+<summary>All the others</summary>
 
-| Azione | macOS | Windows e Linux |
+| Action | macOS | Windows and Linux |
 | --- | --- | --- |
-| Cerca nel terminale | ⌘F | Ctrl+Shift+F |
-| Copia / incolla | ⌘C / ⌘V | Ctrl+Shift+C / V |
-| Dimensione testo | ⌘+ / ⌘- / ⌘0 | Ctrl+Shift+= / - / 0 |
-| Impostazioni | ⌘, | Ctrl+Shift+I |
-| Menu dell'elemento scelto | ⇧F10 | Maiusc+F10 |
-| File: invia all'altro pannello | F5 | F5 |
-| File: rinomina / nuova cartella (server) | F2 / F7 | F2 / F7 |
+| Find in terminal | ⌘F | Ctrl+Shift+F |
+| Copy / paste | ⌘C / ⌘V | Ctrl+Shift+C / V |
+| Text size | ⌘+ / ⌘- / ⌘0 | Ctrl+Shift+= / - / 0 |
+| Settings | ⌘, | Ctrl+Shift+I |
+| Menu for the selected item | ⇧F10 | Shift+F10 |
+| Files: send to the other pane | F5 | F5 |
+| Files: rename / new folder (server) | F2 / F7 | F2 / F7 |
 
 </details>
 
-## Sicurezza
+## Security
 
-- **Server verificati.** Le chiavi si controllano con `~/.ssh/known_hosts`, lo stesso file di OpenSSH. Se una chiave cambia, la connessione viene rifiutata.
-- **Password nel portachiavi.** Password e passphrase si salvano solo nel portachiavi del sistema, mai nei file dell'app.
-- **Tunnel locali.** I tunnel aperti sul tuo computer ascoltano solo su `localhost`.
-- **Produzione protetta.** Serve una conferma per incollare più righe, scrivere in più terminali o eliminare file.
-- **Nessuna telemetria.** L'app si collega solo ai server che scegli tu.
+- **Verified servers.** Host keys are checked against `~/.ssh/known_hosts`, the same file OpenSSH uses. If a key changes, the connection is refused.
+- **Passwords in the keychain.** Passwords and passphrases are saved only in the system keychain, never in the app's files.
+- **Local tunnels.** Tunnels opened on your computer listen on `localhost` only.
+- **Protected production.** You are asked to confirm before pasting multiple lines, typing into several terminals or deleting files.
+- **No telemetry.** The app connects only to the servers you choose.
 
-Le sessioni sono in `sessions.json`, senza segreti:
+Sessions are stored in `sessions.json`, without secrets:
 
-| Sistema | Cartella |
+| System | Folder |
 | --- | --- |
 | macOS | `~/Library/Application Support/PolloSsh` |
 | Windows | `%APPDATA%\PolloSsh` |
 | Linux | `~/.config/PolloSsh` |
 
-## Sviluppo
+## Development
 
-Servono [Rust](https://rustup.rs), Node 20 o successivo e i [prerequisiti di Tauri](https://tauri.app/start/prerequisites/). Su Linux anche `libdbus-1-dev`.
+You need [Rust](https://rustup.rs), Node 20 or later and the [Tauri prerequisites](https://tauri.app/start/prerequisites/). On Linux, also `libdbus-1-dev`.
 
 ```sh
 git clone https://github.com/BiosBrick/Pollo.git
@@ -156,41 +161,41 @@ npm install
 npm run tauri dev
 ```
 
-| Comando | Cosa fa |
+| Command | What it does |
 | --- | --- |
-| `npm run tauri dev` | Avvia l'app in sviluppo |
-| `npm run tauri build` | Crea i pacchetti per il sistema in uso |
-| `npm run build` | Controlla i tipi e compila l'interfaccia |
-| `cargo test` (in `src-tauri`) | Esegue i test; su macOS e Linux usa un vero `sshd` temporaneo |
-| `npm run licenze` | Controlla le licenze e aggiorna l'elenco |
+| `npm run tauri dev` | Runs the app in development |
+| `npm run tauri build` | Builds the packages for your system |
+| `npm run build` | Checks types and builds the interface |
+| `cargo test` (in `src-tauri`) | Runs the tests; on macOS and Linux it uses a real temporary `sshd` |
+| `npm run licenze` | Checks licenses and updates the list |
 
 ```text
-src/               Interfaccia: TypeScript, xterm.js, noVNC
-src-tauri/src/     Motore in Rust
-  ssh.rs           Connessione, accesso e verifica dei server
-  files.rs         SFTP e trasferimenti
-  sync.rs          Sincronizzazione ed editor esterno
-  tunnel.rs        Tunnel
-  server.rs        Cruscotto
-  net.rs           Telnet, seriale, VNC e RDP
-src-tauri/tests/   Test contro un server SSH reale
+src/               Interface: TypeScript, xterm.js, noVNC
+src-tauri/src/     Rust engine
+  ssh.rs           Connection, sign-in and host verification
+  files.rs         SFTP and transfers
+  sync.rs          Folder sync and external editor
+  tunnel.rs        Tunnels
+  server.rs        Dashboard
+  net.rs           Telnet, serial, VNC and RDP
+src-tauri/tests/   Tests against a real SSH server
 ```
 
-### Contribuire
+### Contributing
 
-1. Per una modifica grande, apri prima una [segnalazione](https://github.com/BiosBrick/Pollo/issues) e descrivi il problema.
-2. Leggi [LEGALE.md](LEGALE.md): niente codice, icone o testi presi da altri client.
-3. Prima della pull request esegui `npm run build` e `cargo test`. Se cambi le dipendenze, anche `npm run licenze`.
+1. For a large change, open an [issue](https://github.com/BiosBrick/Pollo/issues) first and describe the problem.
+2. Read [LEGALE.md](LEGALE.md) (in Italian): no code, icons or text taken from other clients.
+3. Before opening a pull request, run `npm run build` and `cargo test`. If you change dependencies, run `npm run licenze` too.
 
-## Licenza
+## License
 
-Il progetto non ha ancora una licenza: finché non viene scelta, tutti i diritti sono riservati. Le licenze dei componenti usati sono in [LICENZE-TERZE-PARTI.txt](LICENZE-TERZE-PARTI.txt).
+This project has no license yet: until one is chosen, all rights are reserved. Licenses of the bundled components are in [LICENZE-TERZE-PARTI.txt](LICENZE-TERZE-PARTI.txt).
 
-PolloSsh usa [Tauri](https://tauri.app), [russh](https://github.com/Eugeny/russh), [xterm.js](https://xtermjs.org) e [noVNC](https://novnc.com). I marchi citati appartengono ai rispettivi proprietari.
+PolloSsh is built with [Tauri](https://tauri.app), [russh](https://github.com/Eugeny/russh), [xterm.js](https://xtermjs.org) and [noVNC](https://novnc.com). All trademarks belong to their respective owners.
 
 <div align="center">
 <br>
 <img src="assets/icon.svg" width="64" alt="">
 <br>
-<sub><a href="#funzioni">Torna alle funzioni</a></sub>
+<sub><a href="#features">Back to features</a></sub>
 </div>

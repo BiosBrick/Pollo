@@ -1,5 +1,7 @@
 //! Comandi esposti all'interfaccia.
 
+#[cfg_attr(not(unix), allow(dead_code, unused_imports))]
+pub mod ai;
 pub mod files;
 pub mod keys;
 pub mod net;
@@ -51,6 +53,7 @@ struct App {
     /// Modifiche esterne in conflitto che l'utente ha scelto di forzare.
     forced: Map<Arc<AtomicBool>>,
     store: Mutex<()>,
+    ai: ai::Ai,
 }
 
 impl App {
@@ -817,7 +820,7 @@ fn fleet_cancel(app: State<App>, run_id: String) {
 
 fn data_file(name: &str) -> Res<PathBuf> {
     match name {
-        "recipes" | "workspace" | "usage" => Ok(store::dir()?.join(format!("{name}.json"))),
+        "recipes" | "workspace" | "usage" | "recordings" => Ok(store::dir()?.join(format!("{name}.json"))),
         _ => Err("Nome non valido".into()),
     }
 }
@@ -858,8 +861,57 @@ fn sessions_import(app: State<App>, path: PathBuf) -> Res<usize> {
 
 /// Licenze del software di terze parti incluso.
 #[tauri::command(async)]
-fn licenses() -> &'static str {
-    include_str!("../../LICENZE-TERZE-PARTI.txt")
+fn licenses(app: AppHandle) -> String {
+    let engine = app.path().resource_dir().ok().and_then(|d| std::fs::read_to_string(d.join("engine/LICENZE-MOTORE.txt")).ok());
+    [include_str!("../../LICENZE-TERZE-PARTI.txt"), &engine.unwrap_or_default()].join("\n")
+}
+
+// ---- AI sul computer ----
+
+fn ai_engine(app: &AppHandle) -> PathBuf {
+    app.path().resource_dir().unwrap_or_default().join("engine/shellhen-ai")
+}
+
+#[tauri::command]
+fn ai_status(handle: AppHandle, app: State<App>) -> Res<ai::Status> {
+    Ok(app.ai.status(&ai::folder()?, ai_engine(&handle).exists()))
+}
+
+#[tauri::command]
+async fn ai_download(app: State<'_, App>) -> Res<()> {
+    app.ai.download(&ai::folder()?, ai::URL, ai::SIZE, ai::SHA).await
+}
+
+#[tauri::command]
+fn ai_pause(app: State<App>) {
+    app.ai.pause();
+}
+
+#[tauri::command]
+async fn ai_delete(app: State<'_, App>) -> Res<()> {
+    app.ai.delete(&ai::folder()?).await
+}
+
+#[tauri::command]
+async fn ai_ask(handle: AppHandle, app: State<'_, App>, body: serde_json::Value, on_text: Channel<String>) -> Res<String> {
+    app.ai.ask(&ai_engine(&handle), &ai::folder()?, body, |t| { let _ = on_text.send(t.into()); }).await
+}
+
+#[tauri::command]
+fn ai_stop(app: State<App>) {
+    app.ai.stop.notify_waiters();
+}
+
+#[tauri::command]
+async fn ai_close(app: State<'_, App>) -> Res<()> {
+    app.ai.close().await;
+    Ok(())
+}
+
+/// Salva un testo nel file scelto dall'utente.
+#[tauri::command(async)]
+fn text_export(path: PathBuf, text: String) -> Res<()> {
+    store::write(&path, text.as_bytes())
 }
 
 // ---- server ----
@@ -1013,7 +1065,8 @@ pub fn run() {
             keys_list, key_generate, key_install, fleet_run, fleet_cancel,
             sessions_update, probe, local_list, server_read, server_act, open_local,
             sync_plan, sync_run, edit_external, edit_force, server_usage, server_find, open_link,
-            set_language, drag_dir, drag_out, data_load, data_save, sessions_export, sessions_import, licenses
+            set_language, drag_dir, drag_out, data_load, data_save, sessions_export, sessions_import, licenses,
+            ai_status, ai_download, ai_pause, ai_delete, ai_ask, ai_stop, ai_close, text_export
         ])
         .run(tauri::generate_context!())
         .expect("avvio di Shellhen non riuscito");

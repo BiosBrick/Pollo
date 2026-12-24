@@ -45,11 +45,27 @@ const PATHS = {
   cable: "M5 2v4M11 2v4M3 6h10v2a5 5 0 01-10 0zM8 13v2",
   key: "M10 6a3 3 0 11-2.6 4.5L4 14H2v-2l3.6-3.6A3 3 0 0110 6z",
   fleet: "M2 3h12v3H2zM2 7h12v3H2zM2 11h12v3H2z",
+  spark: "M8 2l1.4 4.6L14 8l-4.6 1.4L8 14l-1.4-4.6L2 8l4.6-1.4z",
+  warn: "M8 2.5L14 13H2zM8 6.5v3M8 11.2v.3",
+  record: "M8 3.5a4.5 4.5 0 100 9 4.5 4.5 0 000-9zM8 7a1 1 0 100 2 1 1 0 000-2z",
+  stop: "M4.5 4.5h7v7h-7z",
   play: "M5 3l8 5-8 5z",
   search: "M7 3a4 4 0 100 8 4 4 0 000-8zM10 10l4 4",
-  theme: "M8 3a5 5 0 100 10zM8 3a5 5 0 010 10",
+  moon: "M13.5 9.6A5.8 5.8 0 116.4 2.5a4.6 4.6 0 007.1 7.1z",
+  sun: "M8 5.2a2.8 2.8 0 100 5.6 2.8 2.8 0 000-5.6zM8 1.2v1.4M8 13.4v1.4M1.2 8h1.4M13.4 8h1.4M3.2 3.2l1 1M11.8 11.8l1 1M12.8 3.2l-1 1M4.2 11.8l-1 1",
+  copy: "M6 6h7v7H6zM10 6V3H3v7h3",
+  trash: "M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M7 7v3.5M9 7v3.5",
+  back: "M10 3L5 8l5 5",
+  globe: "M8 2a6 6 0 100 12A6 6 0 008 2zM2 8h12M8 2c2.2 2 2.2 10 0 12M8 2c-2.2 2-2.2 10 0 12",
+  chip: "M4.5 4.5h7v7h-7zM6.5 2v2.5M9.5 2v2.5M6.5 11.5V14M9.5 11.5V14M2 6.5h2.5M2 9.5h2.5M11.5 6.5H14M11.5 9.5H14",
+  disks: "M3 2h10v12H3zM3 6h10M3 10h10M5.5 4v0M5.5 8v0M5.5 12v0",
+  history: "M3 8a5 5 0 101.5-3.6M3 2.5v3h3M8 5.5V8l2 1.5",
+  info: "M8 2a6 6 0 100 12A6 6 0 008 2zM8 7.5V11M8 5v0",
+  keys: "M1.5 4h13v8h-13zM4 6.5v0M6.7 6.5v0M9.4 6.5v0M12 6.5v0M5 9.5h6",
+  look: "M8 2a6 6 0 100 12c1.2 0 1.5-.8 1-1.6-.6-1 0-2 1.2-2H12a2 2 0 002-2.2A6 6 0 008 2zM5 8v0M6.5 5.2v0M10 5.2v0",
 };
 
+export type IconName = keyof typeof PATHS;
 export function icon(name: keyof typeof PATHS): SVGSVGElement {
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
@@ -141,7 +157,7 @@ export function dialog(o: DialogOptions): Promise<Record<string, string> | null>
           type: f.type ?? "text", placeholder: f.placeholder ?? "", required: !!f.required,
           autocomplete: "off", spellcheck: false, autocapitalize: "off",
         });
-        if (f.type === "checkbox") input.checked = !!f.value;
+        if (f.type === "checkbox") { input.checked = !!f.value; input.className = "switch"; }
         else input.value = f.value ?? "";
       }
       input.oninput = sync;
@@ -213,33 +229,6 @@ export function dialog(o: DialogOptions): Promise<Record<string, string> | null>
     // Le azioni pericolose non partono con un Invio distratto.
     if (o.danger) cancel.focus();
     else d.querySelector<HTMLElement>(".field:not([hidden]) :is(input, select, textarea)")?.focus();
-  });
-}
-
-export interface Choice<T> {
-  icon: keyof typeof PATHS;
-  title: string;
-  text: string;
-  value: T;
-}
-
-/** Scelta tra poche alternative, con pulsanti grandi e spiegati. */
-export function choose<T>(title: string, choices: Choice<T>[], message = ""): Promise<T | null> {
-  return new Promise((resolve) => {
-    let result: T | null = null;
-    const d = h(
-      "dialog",
-      { className: "choose" },
-      h("h2", {}, title),
-      message && h("p", {}, message),
-      ...choices.map((c) =>
-        h("button", { type: "button", className: "choice", onclick: () => { result = c.value; d.close(); } },
-          icon(c.icon), h("span", {}, h("strong", {}, c.title), h("small", {}, c.text)))),
-      h("menu", {}, h("button", { type: "button", onclick: () => d.close() }, tr("Annulla"))),
-    );
-    d.onclose = () => { d.remove(); resolve(result); };
-    document.body.append(d);
-    d.showModal();
   });
 }
 

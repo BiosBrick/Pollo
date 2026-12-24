@@ -20,6 +20,9 @@ function fleetView(tab: Tab): View {
   const picks = new Map<string, HTMLInputElement>();
   const hosts = h("div", { className: "hosts" });
   const command = h("textarea", { rows: 3, spellcheck: false, placeholder: "uptime", "aria-label": tr("Comando") });
+  // Domande comuni che non cambiano nulla sui server.
+  const ideas = h("div", { className: "chips" }, ...([[tr("Da quanto è acceso"), "uptime"], [tr("Spazio su disco"), "df -h"], [tr("Memoria"), "free -h"], [tr("Versione del sistema"), "cat /etc/os-release"], [tr("Servizi in errore"), "systemctl --failed --no-pager"]]).map(([t, c]) =>
+    h("button", { type: "button", className: "chip", title: c, onclick: () => { command.value = c; command.focus(); } }, t)));
   const limit = h("input", { type: "number", value: "60", min: "1", max: "3600", "aria-label": tr("Tempo massimo in secondi") });
   const go = h("button", { type: "button", className: "primary" }, tr("Esegui"));
   const stop = h("button", { type: "button", hidden: true }, tr("Interrompi"));
@@ -155,9 +158,9 @@ function fleetView(tab: Tab): View {
     el: h(
       "div",
       { className: "view fleet" },
-      h("aside", {}, h("h2", {}, tr("Flotta")), hosts),
+      h("aside", {}, h("h2", {}, tr("Flotta")), h("small", {}, tr("Un comando su più server insieme")), hosts),
       h("section", {},
-        h("div", { className: "field" }, h("span", {}, tr("Comando")), command),
+        h("div", { className: "field" }, h("span", {}, tr("Comando")), command), ideas,
         h("div", { className: "actions" }, h("label", { className: "inline" }, tr("Tempo massimo"), limit, tr("secondi")), stop, go),
         summary, results),
     ),

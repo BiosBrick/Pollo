@@ -2,14 +2,15 @@
 import { invoke } from "@tauri-apps/api/core";
 import { address, ENVS, isSsh, label, parseTarget, protocol, type Session } from "./api";
 import { openFleet } from "./fleet";
+import { openGuides } from "./guides";
 import {
-  allSessions, allTags, changeHooks, cleanFolder, editSession, folders, haystack, importConfig,
-  parseTags, removeSessions, sessionMenu, updateSessions, usage,
+  ago, allSessions, allTags, changeHooks, cleanFolder, folders, haystack, importConfig,
+  parseTags, removeSessions, sessionMenu, tone, updateSessions, usage,
 } from "./sessions";
 import { openHooks, openSession, openTab } from "./terminal";
-import { dialog, fail, h, icon, iconButton, toast } from "./ui";
-import { guide } from "./wizard";
-import { locale, tr } from "./i18n";
+import { dialog, fail, h, icon, iconButton, type IconName } from "./ui";
+import { GOALS, guide, tiles } from "./wizard";
+import { tr } from "./i18n";
 
 const search = h("input", { type: "search", className: "big", spellcheck: false, placeholder: tr("Cerca per nome, indirizzo, etichetta o nota. Oppure scrivi utente@host"), "aria-label": tr("Cerca nel catalogo") });
 const sort = h("select", { "aria-label": tr("Ordina") },
@@ -18,6 +19,7 @@ const sort = h("select", { "aria-label": tr("Ordina") },
   h("option", { value: "count" }, tr("Più usate")),
   h("option", { value: "name" }, tr("Per nome")));
 sort.value = localStorage.catalogSort ?? "folder";
+const total = h("small", {});
 const chips = h("div", { className: "chips" });
 const body = h("div", { className: "catalog" });
 const bulk = h("div", { className: "bulk", hidden: true });
@@ -31,6 +33,7 @@ let ping: Record<string, number | null> = {};
 
 const button = (text: string, run: () => unknown, className = "") =>
   h("button", { type: "button", className, onclick: () => void (async () => run())().catch(fail) }, text);
+const withIcon = (name: IconName, b: HTMLButtonElement) => { b.prepend(icon(name)); return b; };
 const pick = button(tr("Seleziona"), () => {
   selecting = !selecting;
   selected.clear();
@@ -42,22 +45,14 @@ export const home = h(
   "div",
   { id: "home" },
   h("header", {},
-    h("h1", {}, tr("Le tue connessioni")),
+    h("div", { className: "hello" }, h("h1", {}, tr("Le tue connessioni")), total),
     reopen,
-    button(tr("Nuova con guida"), guide, "primary"),
-    button(tr("Modulo completo"), async () => { const s = await editSession(); if (s) toast(tr("Connessione salvata nel catalogo")); }),
-    button(tr("Terminale locale"), () => openTab(null))),
-  h("div", { className: "tools" }, search, sort, pick, check),
+    withIcon("book", button(tr("Guide"), () => openGuides())),
+    withIcon("term", button(tr("Terminale locale"), () => openTab(null))),
+    withIcon("plus", button(tr("Nuovo"), () => guide(), "primary"))),
+  h("div", { className: "tools" }, h("label", { className: "seek" }, icon("search"), search), sort, pick, check),
   chips, bulk, body,
 );
-
-const ago = (t: number) => {
-  const m = Math.round((Date.now() - t) / 60000);
-  const rel = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
-  if (m < 60) return m < 1 ? tr("adesso") : rel.format(-m, "minute");
-  if (m < 60 * 24) return rel.format(-Math.round(m / 60), "hour");
-  return rel.format(-Math.round(m / 1440), "day");
-};
 
 function passes(s: Session) {
   const q = search.value.trim().toLowerCase();
@@ -89,11 +84,10 @@ function card(s: Session) {
     "div",
     { className: "conn", tabIndex: 0, role: "button", title: s.notes },
     h("div", { className: "top" },
-      selecting ? box : icon(["vnc", "rdp"].includes(protocol(s)) ? "screen" : protocol(s) === "serial" ? "cable" : s.openWith === "files" ? "folder" : "term"),
-      h("strong", { className: "name" }, label(s)),
+      h("span", { className: "badge" }, selecting ? box : icon(["vnc", "rdp"].includes(protocol(s)) ? "screen" : protocol(s) === "serial" ? "cable" : s.openWith === "files" ? "folder" : "term")),
+      h("div", { className: "who" }, h("strong", { className: "name" }, label(s)), h("small", { className: "name" }, address(s))),
       star,
       iconButton("more", tr`Altre azioni per ${label(s)}`, (e) => { e.stopPropagation(); sessionMenu(e, s); })),
-    h("small", { className: "name" }, address(s)),
     s.notes && h("small", { className: "name" }, s.notes.split("\n")[0]),
     h("div", { className: "meta" },
       s.env && h("span", { className: `env ${s.env}` }, ENVS[s.env]),
@@ -105,6 +99,7 @@ function card(s: Session) {
   el.onkeydown = (e) => { if (e.key === "Enter" && e.target === el) el.click(); };
   el.oncontextmenu = (e) => sessionMenu(e, s);
   if (s.env) el.dataset.env = s.env;
+  el.dataset.tone = tone(s);
   return el;
 }
 
@@ -158,12 +153,15 @@ function render() {
   if (!all.length && !quick) {
     out.push(h("div", { className: "first" },
       h("h2", {}, tr("Aggiungi la prima connessione")),
-      h("p", {}, tr("La guida ti fa poche domande e salva tutto qui, così la prossima volta basta un clic.")),
-      button(tr("Inizia con la guida"), guide, "primary"),
+      h("p", {}, tr("Rispondi a poche domande: resta tutto qui, così la prossima volta basta un clic.")),
+      tiles(GOALS, (t) => guide(t.value)),
       button(tr("Importa da ~/.ssh/config"), importConfig)));
   } else if (!found.length && !quick) out.push(h("p", { className: "empty" }, tr("Nessuna connessione corrisponde alla ricerca.")));
   body.replaceChildren(...out);
 
+  const prod = all.filter((s) => s.env === "prod").length;
+  total.textContent = [all.length && (all.length === 1 ? tr("1 connessione") : tr`${all.length} connessioni`), prod && tr`${prod} in produzione`].filter(Boolean).join(", ");
+  search.closest("label")!.hidden = !all.length;
   pick.hidden = check.hidden = sort.hidden = !all.length;
   pick.textContent = selecting ? tr("Fine selezione") : tr("Seleziona");
   bulk.hidden = !selecting;

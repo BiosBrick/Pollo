@@ -2,7 +2,7 @@
 
 <h1><img src="docs/cover.png" width="100%" alt="Shellhen: terminal, files and server monitoring in a single window"></h1>
 
-[![Build](https://github.com/BiosBrick/Shellhen/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/BiosBrick/Shellhen/actions/workflows/build.yml) ![Version 0.1.1](https://img.shields.io/badge/version-0.1.1-ffd23f?labelColor=17212b) ![Rust](https://img.shields.io/badge/Rust-e5484d?logo=rust&logoColor=white) ![Tauri 2](https://img.shields.io/badge/Tauri_2-2f3e4d?logo=tauri&logoColor=ffd23f) ![TypeScript](https://img.shields.io/badge/TypeScript-3178c6?logo=typescript&logoColor=white) [![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-2f3e4d)](LICENSE)
+[![Build](https://github.com/BiosBrick/Shellhen/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/BiosBrick/Shellhen/actions/workflows/build.yml) ![Version 0.2.0](https://img.shields.io/badge/version-0.2.0-ffd23f?labelColor=17212b) ![Rust](https://img.shields.io/badge/Rust-e5484d?logo=rust&logoColor=white) ![Tauri 2](https://img.shields.io/badge/Tauri_2-2f3e4d?logo=tauri&logoColor=ffd23f) ![TypeScript](https://img.shields.io/badge/TypeScript-3178c6?logo=typescript&logoColor=white) [![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-2f3e4d)](LICENSE)
 
 **English** &nbsp;|&nbsp; [Italiano](README.it.md)
 
@@ -13,6 +13,10 @@
 <br>
 
 Shellhen brings together what usually takes several programs: an SSH terminal, a file manager, a server dashboard and remote desktops. It is made for developers, for system administrators, and for anyone who just needs to upload a file without learning commands.
+
+<a href="docs/en/video.mp4"><img src="docs/en/video.webp" width="100%" alt="Demo: commands are recorded in the terminal and become an explained guide, then the server dashboard and a file being dragged"></a>
+
+<sub>Demo with sample data. The explanations are real output of the local AI model, which for now runs only on Macs with Apple silicon. [Full-quality video](docs/en/video.mp4).</sub>
 
 <table>
 <tr>
@@ -37,7 +41,7 @@ Shellhen brings together what usually takes several programs: an SSH terminal, a
 
 ### All your connections, organized
 
-Folders, tags, favorites and notes. Production servers stand out with a red edge.
+Folders, tags, favorites and notes. Production servers stand out in red.
 
 <img src="docs/en/home.png" width="100%" alt="Home screen: connections grouped by folder, with favorites, tags and environment">
 
@@ -49,7 +53,16 @@ Folders, tags, favorites and notes. Production servers stand out with a red edge
 - Automatic reconnection when the line drops, and your previous tabs can be reopened.
 - Type into several terminals at once, with a warning that stays visible.
 - Clickable links (⌘ or Ctrl + click): a `localhost` address printed by the server opens through a tunnel.
+- Command history with duration and what changed since the last time you ran it.
 - Search, recording in [asciicast](https://docs.asciinema.org/manual/asciicast/v2/) format, and an alert when a long task stops printing.
+
+### Guides
+
+<img src="docs/en/guide.png" width="100%" alt="A guide with numbered steps, explanations, a warning about a hidden password and the commands to copy">
+
+- Press **Record**, work as usual, press **Stop**: commands, results and output are kept, and recognized secrets are masked.
+- Turn a recording into a step-by-step guide, correct it and export it as Markdown. Failed commands are left out and risky ones carry a warning.
+- On Macs with Apple silicon an optional local AI model writes the explanations, with nothing leaving your computer. It is a 3.35 GB download, made only when you ask for it in Settings. Commands are always the ones you ran. Read the text through: a model can be wrong.
 
 ### Files
 
@@ -99,7 +112,7 @@ Download Shellhen from the [latest release](https://github.com/BiosBrick/Shellhe
 
 ## Getting started
 
-1. Press **New, guided** and answer the questions. In a hurry? Type `user@host` in the search box.
+1. Press **New** and answer the questions. In a hurry? Type `user@host` in the search box.
 2. On first sign-in, compare the server's fingerprint with the one you know, then confirm.
 3. Press ⌘K, or Ctrl+Shift+K, to find every action, session and recipe.
 
@@ -138,7 +151,7 @@ Already using OpenSSH? The app can import your connections from `~/.ssh/config`.
 - **Passwords in the keychain.** Passwords and passphrases are saved only in the system keychain, never in the app's files.
 - **Local tunnels.** Tunnels opened on your computer listen on `localhost` only.
 - **Protected production.** You are asked to confirm before pasting multiple lines, typing into several terminals or deleting files.
-- **No telemetry.** The app connects only to the servers you choose.
+- **No telemetry.** The app connects only to the servers you choose. The one exception is the optional AI model, downloaded from Hugging Face when you ask for it.
 
 Sessions are stored in `sessions.json`, without secrets:
 
@@ -167,6 +180,7 @@ npm run tauri dev
 | `cargo test` (in `src-tauri`) | Runs the tests; on macOS and Linux it uses a real temporary `sshd` |
 | `npm run testi` | Checks that every text is translated |
 | `npm run licenze` | Checks licenses and updates the list |
+| `npm run motore` | On Macs with Apple silicon, builds the AI engine (needs CMake); the build runs it for you |
 
 ```text
 src/               Interface: TypeScript, xterm.js, noVNC
@@ -177,6 +191,7 @@ src-tauri/src/     Rust engine
   tunnel.rs        Tunnels
   server.rs        Dashboard
   net.rs           Telnet, serial, VNC and RDP
+  ai.rs            Local model: download and engine
 src-tauri/tests/   Tests against a real SSH server
 ```
 
@@ -192,7 +207,7 @@ Shellhen is released under the [Apache License 2.0](LICENSE): you can use, modif
 
 Licenses of the bundled components are in [LICENZE-TERZE-PARTI.txt](LICENZE-TERZE-PARTI.txt).
 
-Shellhen is built with [Tauri](https://tauri.app), [russh](https://github.com/Eugeny/russh), [xterm.js](https://xtermjs.org) and [noVNC](https://novnc.com). All trademarks belong to their respective owners.
+Shellhen is built with [Tauri](https://tauri.app), [russh](https://github.com/Eugeny/russh), [xterm.js](https://xtermjs.org), [noVNC](https://novnc.com) and, on Mac, [llama.cpp](https://github.com/ggml-org/llama.cpp). The optional model is [Gemma 4 E2B](https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf) by Google, under Apache 2.0; Shellhen is not affiliated with Google. All trademarks belong to their respective owners.
 
 <div align="center">
 <br>

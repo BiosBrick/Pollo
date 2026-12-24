@@ -48,6 +48,9 @@ jobs:
         run: npm run licenze -- --verifica
       - name: Controllo traduzioni
         run: npm run testi
+      - name: Motore AI
+        if: runner.os == 'macOS'
+        run: npm run motore
       - run: npm run build
       - run: cargo test --locked
         working-directory: src-tauri

@@ -71,7 +71,13 @@ pub fn save(path: &Path, sessions: &[Session]) -> Res<()> {
 pub fn write(path: &Path, data: &[u8]) -> Res<()> {
     std::fs::create_dir_all(path.parent().ok_or("Percorso non valido")?).map_err(err)?;
     let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, data).map_err(err)?;
+    // Può contenere comandi e indirizzi: lo legge solo chi l'ha creato.
+    let _ = std::fs::remove_file(&tmp);
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    std::io::Write::write_all(&mut o.open(&tmp).map_err(err)?, data).map_err(err)?;
     std::fs::rename(&tmp, path).map_err(err)
 }
 

@@ -9,9 +9,11 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import "@xterm/xterm/css/xterm.css";
 import { explain, isMac, isSsh, label, protocol, uid, write, type Session } from "./api";
-import { isLight, saveSettings, settings, systemLight, terminalFont, terminalTheme } from "./settings";
+import { ACCENTS, isLight, lightTerminal, saveSettings, settings, systemLight, terminalFont, terminalTheme } from "./settings";
 import { confirm, dialog, drag, fail, h, iconButton, menu, toast } from "./ui";
 import { engine, tr } from "./i18n";
+import { Memory, Story } from "./story";
+import { askTape, recordingOf, review } from "./tape";
 
 /** Contenuto di una scheda che non è un terminale. */
 export interface View {
@@ -71,6 +73,12 @@ function paintBroadcast() {
   for (const p of tabs.flatMap((t) => t.panes)) p.el.classList.toggle("cast", on.has(p));
 }
 
+/** Invia testo ai terminali, segnando i comandi nella loro memoria. */
+export function send(to: Pane[], data: string) {
+  for (const p of to) p.memory.typed(data);
+  return write(to.map((p) => p.id), data);
+}
+
 const options = () => ({
   fontSize: settings.fontSize,
   fontFamily: terminalFont(),
@@ -81,12 +89,16 @@ const options = () => ({
 
 export function applySettings() {
   saveSettings();
-  document.documentElement.dataset.theme = isLight() ? "light" : "dark";
+  const root = document.documentElement;
+  root.dataset.theme = isLight() ? "light" : "dark";
+  root.style.setProperty("--accent", (ACCENTS[settings.accent] ?? ACCENTS.giallo).colors[+isLight()]);
   for (const p of tabs.flatMap((t) => t.panes)) {
     Object.assign(p.term.options, options());
-    p.el.style.background = terminalTheme().background!;
+    p.paint();
     p.fit();
   }
+  dispatchEvent(new Event("settings"));
+  onChange();
 }
 systemLight.addEventListener("change", applySettings);
 
@@ -95,6 +107,7 @@ export class Pane {
   live = false;
   el = h("div", { className: "pane" });
   term: Terminal;
+  memory: Memory;
   search = new SearchAddon();
   private fitter = new FitAddon();
   private observer: ResizeObserver;
@@ -102,6 +115,8 @@ export class Pane {
   private opening = false;
   private disposed = false;
   recording = false;
+  /** Nome e inizio della registrazione dei comandi in corso. */
+  taping: { name: string; at: number } | null = null;
   /** Comando da eseguire una sola volta, alla prima apertura. */
   initial = "";
   private watching = false;
@@ -117,6 +132,7 @@ export class Pane {
       macOptionIsMeta: false,
       allowProposedApi: true,
     });
+    this.memory = new Memory(this.term, () => tab.title, () => { tab.story?.paint(); if (this.taping) onChange(); }, (line) => void write([this.id], line).catch(fail));
     this.term.loadAddon(this.fitter);
     this.term.loadAddon(this.search);
     this.term.loadAddon(new WebLinksAddon((e, url) => {
@@ -124,7 +140,7 @@ export class Pane {
       if (isMac ? e.metaKey : e.ctrlKey) void this.follow(url).catch(fail);
       else toast(tr`${isMac ? "⌘" : "Ctrl"}+clic per aprire il link`);
     }));
-    this.el.style.background = terminalTheme().background!;
+    this.paint();
     this.el.addEventListener("mouseup", () => {
       if (settings.copyOnSelect && this.term.hasSelection()) void this.copy().catch(fail);
     });
@@ -137,6 +153,7 @@ export class Pane {
     this.el.addEventListener("focusin", () => {
       tab.current = this;
       for (const p of tab.panes) p.el.classList.toggle("current", p === this);
+      tab.story?.paint();
       onChange();
     });
     this.el.addEventListener("contextmenu", (e) =>
@@ -144,13 +161,15 @@ export class Pane {
         [tr("Copia"), () => this.copy()],
         [tr("Incolla"), () => this.paste()],
         [tr("Cerca…"), () => this.find()],
+        [tr("Memoria dei comandi"), () => tab.toggleStory()],
         null,
         [tr("Dividi a destra"), () => tab.split(this, "row")],
         [tr("Dividi in basso"), () => tab.split(this, "column")],
         null,
         [this.watching ? tr("Non avvisare più") : tr("Avvisami quando si ferma"), () => { this.watching = !this.watching; }],
-        [this.recording ? tr("Ferma registrazione") : tr("Registra…"), () => this.record()],
-        [tr("Pulisci"), () => this.term.clear()],
+        [this.taping ? tr("Ferma e rivedi la registrazione") : tr("Registra le operazioni…"), () => this.tape()],
+        [this.recording ? tr("Ferma il video") : tr("Registra un video (.cast)…"), () => this.record()],
+        [tr("Pulisci"), () => { this.memory.clear(); this.term.clear(); }],
         [tr("Chiudi pannello"), () => tab.closePane(this)],
       ]),
     );
@@ -210,13 +229,18 @@ export class Pane {
     this.fit();
   }
 
+  paint() {
+    this.el.style.background = terminalTheme().background!;
+    this.el.classList.toggle("paper", lightTerminal());
+  }
+
   fit() {
     if (this.el.offsetWidth > 20 && this.el.offsetHeight > 20 && this.term.element) this.fitter.fit();
   }
 
   private input(d: string) {
     if (this.live) {
-      write(broadcast ? targets().map((p) => p.id) : [this.id], d).catch(fail);
+      send(broadcast ? targets() : [this], d).catch(fail);
     } else if (!this.opening && !d.startsWith("\x1b")) {
       // Le sequenze che iniziano con ESC le manda anche il terminale da solo.
       const waiting = this.retry;
@@ -244,16 +268,41 @@ export class Pane {
     await this.pasteText(await readText().catch(() => ""));
   }
 
+  /** Avvia o ferma la registrazione dei comandi. */
+  async tape() {
+    if (this.taping) return this.endTape();
+    if (!this.live) return fail(tr("Il terminale non è attivo"));
+    if (!this.memory.idle()) return fail(tr("Per registrare serve il prompt libero: finisci il comando in corso, o cancella quello che hai scritto."));
+    const s = this.tab.session;
+    const kind = s ? protocol(s) : "ssh";
+    const able = kind === "ssh" && !(!s && /Windows/.test(navigator.userAgent));
+    const r = await askTape(tr`Lavoro su ${this.tab.title}`, able);
+    if (!r || this.disposed) return;
+    this.taping = { name: r.name, at: Date.now() };
+    this.memory.record(r.hook);
+    this.changed();
+    this.term.focus();
+  }
+
+  private endTape() {
+    const { name, at } = this.taping!;
+    this.taping = null;
+    const acts = this.memory.stop();
+    if (!this.disposed) this.changed();
+    if (acts.length) review(recordingOf(name, this.tab.title, at, acts));
+    else toast(tr("Nessun comando registrato"));
+  }
+
   async record() {
     if (this.recording) {
       this.recording = false;
       this.changed();
       await invoke("record_stop", { id: this.id });
-      return toast(tr("Registrazione salvata"));
+      return toast(tr("Video salvato"));
     }
     if (!this.live) return fail(tr("Il terminale non è attivo"));
     const path = await save({
-      title: tr("Registra il terminale"),
+      title: tr("Registra un video del terminale"),
       defaultPath: `${this.tab.title.replace(/[^\w.-]+/g, "-")}.cast`,
       filters: [{ name: "asciicast", extensions: ["cast"] }],
     });
@@ -318,6 +367,7 @@ export class Pane {
 
   async open() {
     this.opening = true;
+    this.memory.reopened();
     let acked = 0;
     // Ogni apertura ha un id proprio: messaggi tardivi non confondono la nuova.
     const id = (this.id = uid());
@@ -327,6 +377,7 @@ export class Pane {
         const n = m.byteLength;
         this.noticed();
         this.term.write(new Uint8Array(m), () => {
+          this.memory.heard();
           acked += n;
           if (acked >= 65536) {
             void invoke("term_ack", { id, bytes: acked });
@@ -405,7 +456,7 @@ export class Pane {
   }
 
   private changed() {
-    this.el.classList.toggle("recording", this.recording);
+    this.el.classList.toggle("recording", this.recording || !!this.taping);
     paintBroadcast();
     onChange();
   }
@@ -413,9 +464,12 @@ export class Pane {
   dispose() {
     this.disposed = true;
     this.live = false;
+    // Chiudere il pannello non deve far perdere ciò che si è registrato.
+    if (this.taping) this.endTape();
     clearTimeout(this.quiet);
     clearTimeout(this.retry);
     this.observer.disconnect();
+    this.memory.dispose();
     void invoke("term_close", { id: this.id });
     this.term.dispose();
     this.el.remove();
@@ -429,6 +483,7 @@ export class Tab {
   current?: Pane;
   view: View | null = null;
   activity = false;
+  story: Story | null = null;
   el = h("div", { className: "tab-body" });
   connected = false;
   runningTunnels = new Map<string, number>();
@@ -541,6 +596,19 @@ export class Tab {
     void p.open();
   }
 
+  toggleStory() {
+    if (this.story) {
+      this.story.el.remove();
+      this.story = null;
+      this.current?.term.focus();
+    } else if (this.current) {
+      this.story = new Story(() => this.current?.memory, () => this.toggleStory());
+      this.el.append(this.story.el);
+      this.story.paint();
+    }
+    onChange();
+  }
+
   closePane(p: Pane) {
     if (this.panes.length === 1) return closeTab(this);
     const box = p.el.parentElement!;
@@ -551,6 +619,7 @@ export class Tab {
     box.replaceWith(other);
     this.current = this.panes.find((x) => other.contains(x.el)) ?? this.panes[0];
     this.current.term.focus();
+    this.story?.paint();
     paintBroadcast();
     onChange();
   }

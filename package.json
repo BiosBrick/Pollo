@@ -1,13 +1,14 @@
 {
   "name": "shellhen",
   "private": true,
-  "version": "0.1.1",
+  "version": "0.2.0",
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "testi": "node scripts/testi.mjs",
+    "motore": "node scripts/motore.mjs",
     "licenze": "node scripts/licenze.mjs",
     "tauri": "tauri"
   },

@@ -2,7 +2,7 @@
 
 <h1><img src="docs/copertina.png" width="100%" alt="Shellhen: terminale, file e controllo dei tuoi server in una sola finestra"></h1>
 
-[![Build](https://github.com/BiosBrick/Shellhen/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/BiosBrick/Shellhen/actions/workflows/build.yml) ![Versione 0.1.1](https://img.shields.io/badge/versione-0.1.1-ffd23f?labelColor=17212b) ![Rust](https://img.shields.io/badge/Rust-e5484d?logo=rust&logoColor=white) ![Tauri 2](https://img.shields.io/badge/Tauri_2-2f3e4d?logo=tauri&logoColor=ffd23f) ![TypeScript](https://img.shields.io/badge/TypeScript-3178c6?logo=typescript&logoColor=white) [![Licenza: Apache 2.0](https://img.shields.io/badge/licenza-Apache_2.0-2f3e4d)](LICENSE)
+[![Build](https://github.com/BiosBrick/Shellhen/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/BiosBrick/Shellhen/actions/workflows/build.yml) ![Versione 0.2.0](https://img.shields.io/badge/versione-0.2.0-ffd23f?labelColor=17212b) ![Rust](https://img.shields.io/badge/Rust-e5484d?logo=rust&logoColor=white) ![Tauri 2](https://img.shields.io/badge/Tauri_2-2f3e4d?logo=tauri&logoColor=ffd23f) ![TypeScript](https://img.shields.io/badge/TypeScript-3178c6?logo=typescript&logoColor=white) [![Licenza: Apache 2.0](https://img.shields.io/badge/licenza-Apache_2.0-2f3e4d)](LICENSE)
 
 [English](README.md) &nbsp;|&nbsp; **Italiano**
 
@@ -13,6 +13,10 @@
 <br>
 
 Shellhen riunisce quello che di solito richiede più programmi: terminale SSH, gestore di file, cruscotto dei server e desktop remoti. È pensato per chi sviluppa, per chi amministra server e per chi deve solo caricare un file senza imparare i comandi.
+
+<a href="docs/video.mp4"><img src="docs/video.webp" width="100%" alt="Dimostrazione: i comandi registrati nel terminale diventano una guida spiegata, poi il cruscotto del server e un file trascinato"></a>
+
+<sub>Dimostrazione con dati di esempio. Le spiegazioni sono vere risposte del modello AI locale, che per ora funziona solo sui Mac con Apple Silicon. [Video a qualità piena](docs/video.mp4).</sub>
 
 > [!WARNING]
 > **Shellhen è un software sperimentale in versione beta, fornito "così com'è", senza garanzie di alcun tipo.** Lo usi a tuo rischio. Nei limiti consentiti dalla legge, gli autori non si assumono alcuna responsabilità per danni, perdite di dati, interruzioni di servizio o problemi di sicurezza derivanti dall'uso. Provalo prima su server di prova e conserva copie di backup. Vedi gli articoli 7 e 8 della [licenza](LICENSE).
@@ -37,7 +41,7 @@ Shellhen riunisce quello che di solito richiede più programmi: terminale SSH, g
 
 ### Tutte le connessioni in ordine
 
-Cartelle, etichette, preferiti e note. I server in produzione si riconoscono dal bordo rosso.
+Cartelle, etichette, preferiti e note. I server in produzione si riconoscono dal rosso.
 
 <img src="docs/inizio.png" width="100%" alt="Schermata iniziale: connessioni divise per cartella, con preferiti, etichette e ambiente">
 
@@ -49,7 +53,16 @@ Cartelle, etichette, preferiti e note. I server in produzione si riconoscono dal
 - Riconnessione automatica quando cade la linea e riapertura delle schede precedenti.
 - Scrittura in più terminali insieme, con un avviso sempre visibile.
 - Link cliccabili (⌘ o Ctrl + clic): un `localhost` scritto dal server si apre attraverso un tunnel.
+- Memoria dei comandi, con la durata e cosa è cambiato dall'ultima volta.
 - Ricerca, registrazione in formato [asciicast](https://docs.asciinema.org/manual/asciicast/v2/) e avviso quando un'operazione lunga smette di scrivere.
+
+### Guide
+
+<img src="docs/guida.png" width="100%" alt="Una guida con passi numerati, spiegazioni, un avviso su una password coperta e i comandi da copiare">
+
+- Premi **Registra**, lavora come sempre, premi **Ferma**: restano comandi, esiti e risposte, con i segreti riconosciuti coperti.
+- Trasforma una registrazione in una guida passo per passo, correggila ed esportala in Markdown. I comandi falliti restano fuori e quelli rischiosi hanno un avviso.
+- Sui Mac con Apple Silicon un modello AI locale, facoltativo, scrive le spiegazioni senza che nulla esca dal computer. Sono 3,35 GB, scaricati solo se lo chiedi dalle Impostazioni. I comandi sono sempre quelli che hai eseguito tu. Rileggi il testo: un modello può sbagliare.
 
 ### File
 
@@ -99,7 +112,7 @@ Scarica Shellhen dall'[ultima versione](https://github.com/BiosBrick/Shellhen/re
 
 ## Primi passi
 
-1. Premi **Nuova con guida** e rispondi alle domande. Se hai fretta, scrivi `utente@host` nella ricerca.
+1. Premi **Nuovo** e rispondi alle domande. Se hai fretta, scrivi `utente@host` nella ricerca.
 2. Al primo accesso confronta l'impronta del server con quella che conosci, poi conferma.
 3. Premi ⌘K, o Ctrl+Shift+K, per trovare ogni azione, sessione e ricetta.
 
@@ -138,7 +151,7 @@ Usi già OpenSSH? L'app può importare le connessioni da `~/.ssh/config`.
 - **Password nel portachiavi.** Password e passphrase si salvano solo nel portachiavi del sistema, mai nei file dell'app.
 - **Tunnel locali.** I tunnel aperti sul tuo computer ascoltano solo su `localhost`.
 - **Produzione protetta.** Serve una conferma per incollare più righe, scrivere in più terminali o eliminare file.
-- **Nessuna telemetria.** L'app si collega solo ai server che scegli tu.
+- **Nessuna telemetria.** L'app si collega solo ai server che scegli tu. L'unica eccezione è il modello AI facoltativo, scaricato da Hugging Face quando lo chiedi.
 
 Le sessioni sono in `sessions.json`, senza segreti:
 
@@ -167,6 +180,7 @@ npm run tauri dev
 | `cargo test` (in `src-tauri`) | Esegue i test; su macOS e Linux usa un vero `sshd` temporaneo |
 | `npm run testi` | Controlla che ogni testo sia tradotto |
 | `npm run licenze` | Controlla le licenze e aggiorna l'elenco |
+| `npm run motore` | Sui Mac con Apple Silicon compila il motore AI (serve CMake); la compilazione lo esegue da sola |
 
 ```text
 src/               Interfaccia: TypeScript, xterm.js, noVNC
@@ -177,6 +191,7 @@ src-tauri/src/     Motore in Rust
   tunnel.rs        Tunnel
   server.rs        Cruscotto
   net.rs           Telnet, seriale, VNC e RDP
+  ai.rs            Modello locale: scaricamento e motore
 src-tauri/tests/   Test contro un server SSH reale
 ```
 
@@ -192,7 +207,7 @@ Shellhen è distribuito con la [licenza Apache 2.0](LICENSE): puoi usarlo, modif
 
 Le licenze dei componenti usati sono in [LICENZE-TERZE-PARTI.txt](LICENZE-TERZE-PARTI.txt).
 
-Shellhen usa [Tauri](https://tauri.app), [russh](https://github.com/Eugeny/russh), [xterm.js](https://xtermjs.org) e [noVNC](https://novnc.com). I marchi citati appartengono ai rispettivi proprietari.
+Shellhen usa [Tauri](https://tauri.app), [russh](https://github.com/Eugeny/russh), [xterm.js](https://xtermjs.org), [noVNC](https://novnc.com) e, su Mac, [llama.cpp](https://github.com/ggml-org/llama.cpp). Il modello facoltativo è [Gemma 4 E2B](https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf) di Google, con licenza Apache 2.0; Shellhen non è affiliato a Google. I marchi citati appartengono ai rispettivi proprietari.
 
 <div align="center">
 <br>

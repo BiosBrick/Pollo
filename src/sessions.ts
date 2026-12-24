@@ -1,9 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
-import { open } from "@tauri-apps/plugin-dialog";
-import { address, emptySession, ENVS, isSsh, label, parseTarget, PORTS, protocol, uid, type Protocol, type Session, type TunnelSpec } from "./api";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { address, ENVS, isSsh, label, parseTarget, protocol, uid, type Session, type TunnelSpec } from "./api";
 import { active, openHooks, openSession, openTab, tabs } from "./terminal";
-import { confirm, dialog, fail, h, icon, iconButton, menu, toast, type MenuItem } from "./ui";
-import { engine, tr } from "./i18n";
+import { confirm, fail, h, icon, iconButton, menu, toast, type MenuItem } from "./ui";
+import { editSession, newTunnel } from "./editor";
+import { guide } from "./wizard";
+export { editSession };
+import { engine, locale, tr } from "./i18n";
 
 let sessions: Session[] = [];
 /** Avvisati a ogni cambiamento del catalogo. */
@@ -37,12 +40,7 @@ const view = h(
     "div",
     { className: "bar" },
     search,
-    iconButton("plus", tr("Aggiungi"), (e) =>
-      menu(e, [
-        [tr("Nuova sessione…"), () => editSession()],
-        [tr("Importa da ~/.ssh/config"), importConfig],
-      ]),
-    ),
+    iconButton("plus", tr("Nuovo"), () => guide()),
   ),
   listEl,
 );
@@ -190,92 +188,6 @@ export async function saveTab(tab: NonNullable<typeof active>) {
   toast(tr("Connessione salvata nel catalogo"));
 }
 
-export async function editSession(s: Session = emptySession()): Promise<Session | null> {
-  const kind = protocol(s);
-  const ports = await invoke<string[]>("serial_ports").catch(() => [] as string[]);
-  if (kind === "serial" && s.host && !ports.includes(s.host)) ports.unshift(s.host);
-  type Values = Record<string, string>;
-  const ssh = (v: Values) => v.protocol === "ssh";
-  const net = (v: Values) => v.protocol !== "serial";
-  const r = await dialog({
-    title: s.id ? tr("Modifica connessione") : tr("Salva una connessione"),
-    ok: tr("Salva"),
-    fields: [
-      {
-        name: "protocol", label: tr("Tipo"), type: "select", value: kind,
-        options: [["ssh", "SSH"], ["vnc", tr("Desktop VNC")], ["rdp", tr("Desktop remoto (RDP)")], ["telnet", tr("Telnet, non cifrato")], ["serial", tr("Porta seriale")]],
-      },
-      { name: "host", label: "Host", value: kind === "serial" ? "" : s.host, required: true, placeholder: tr("server.esempio.it"), when: net },
-      {
-        name: "port", label: tr("Porta"), value: s.id || s.port !== PORTS[kind] ? String(s.port) : "", type: "number", when: net,
-        placeholder: tr("Predefinita"), hint: tr("Vuota = quella standard del tipo scelto"),
-      },
-      {
-        name: "device", label: tr("Porta seriale"), type: "select", value: kind === "serial" ? s.host : ports[0], required: true,
-        when: (v) => !net(v), options: ports.length ? ports.map((p) => [p, p] as [string, string]) : [["", tr("Nessuna porta trovata")]],
-      },
-      {
-        name: "baud", label: tr("Velocità"), type: "select", value: String(s.baud || 115200), when: (v) => !net(v),
-        options: [...new Set([300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600, s.baud || 115200])]
-          .sort((a, b) => a - b).map((b) => [String(b), `${b} baud`] as [string, string]),
-      },
-      { name: "user", label: tr("Utente"), value: s.user, required: true, when: ssh },
-      { name: "user2", label: tr("Utente"), value: s.user, placeholder: tr("Facoltativo"), when: (v) => v.protocol === "rdp" || v.protocol === "vnc" },
-      { name: "name", label: tr("Nome"), value: s.name, placeholder: tr("Facoltativo") },
-      {
-        name: "auth", label: tr("Accesso"), type: "select", value: s.auth, when: ssh,
-        options: [["auto", tr("Automatico (agent, chiavi, password)")], ["password", "Password"], ["key", tr("File di chiave")]],
-      },
-      {
-        name: "keyPath", label: tr("Chiave privata"), value: s.keyPath, required: true, when: (v) => ssh(v) && v.auth === "key",
-        pick: { label: tr("Sfoglia"), run: () => open({ title: tr("Chiave privata") }) },
-      },
-      {
-        name: "secret", label: tr("Password o passphrase"), type: "password", when: (v) => ssh(v) || v.protocol === "vnc",
-        placeholder: s.id ? tr("Lascia vuoto per non cambiarla") : tr("Facoltativa"),
-        hint: tr("Salvata nel portachiavi del sistema, mai su file."),
-      },
-      { name: "forget", label: tr("Dimentica quella salvata"), type: "checkbox", when: (v) => !!s.id && (ssh(v) || v.protocol === "vnc") },
-      { name: "folder", label: tr("Cartella"), value: s.folder, placeholder: tr("Clienti/Acme"), suggest: folders(), group: tr("+Catalogo"), hint: tr("Usa / per creare sottocartelle") },
-      {
-        name: "env", label: tr("Ambiente"), type: "select", value: s.env, group: tr("+Catalogo"),
-        options: [["", tr("Non indicato")], ...Object.entries(ENVS)],
-        hint: tr("In Produzione l'app chiede conferma prima delle operazioni rischiose."),
-      },
-      { name: "tags", label: tr("Etichette"), value: s.tags.join(", "), placeholder: "web, database", group: tr("+Catalogo"), hint: allTags().length ? tr`Separate da virgola. Già usate: ${allTags().slice(0, 12).join(", ")}` : tr("Separate da virgola") },
-      { name: "favorite", label: tr("Tra i preferiti"), type: "checkbox", value: s.favorite ? "1" : "", group: tr("+Catalogo") },
-      { name: "notes", label: tr("Note"), type: "area", value: s.notes, placeholder: tr("Referente, scadenze, istruzioni. Non scrivere qui le password."), group: tr("+Catalogo") },
-      {
-        name: "openWith", label: tr("Quando la apri mostra"), type: "select", value: s.openWith || "terminal", when: ssh, group: tr("Avanzate"),
-        options: [["terminal", tr("Terminale")], ["files", tr("Gestore file")], ["server", tr("Cruscotto del server")]],
-      },
-      { name: "startCommand", label: tr("Comando iniziale"), value: s.startCommand, placeholder: "cd /var/www", when: ssh, group: tr("Avanzate") },
-      { name: "x11", group: tr("Avanzate"), label: tr("Mostra qui le finestre grafiche (X11)"), type: "checkbox", value: s.x11 ? "1" : "", when: ssh, hint: tr("Attivalo solo per server fidati.") },
-      { name: "agentForward", group: tr("Avanzate"), label: tr("Inoltra ssh-agent"), type: "checkbox", value: s.agentForward ? "1" : "", when: ssh, hint: tr("Il server potrà usare le tue chiavi finché sei connesso.") },
-      {
-        name: "jump", group: tr("Avanzate"), label: tr("Passa da (jump host)"), type: "select", value: s.jump, when: net,
-        options: [["", tr("Connessione diretta")], ...sessions.filter((x) => isSsh(x) && x.id !== s.id).map((x) => [x.id, label(x)] as [string, string])],
-      },
-    ],
-  });
-  if (!r) return null;
-  const type = r.protocol as Protocol;
-  const serial = type === "serial";
-  if (serial && !r.device) return fail(tr("Collega un dispositivo seriale e riprova")), null;
-  const port = r.port ? +r.port : PORTS[type];
-  if (!serial && (!Number.isInteger(port) || port < 1 || port > 65535)) return fail(tr("La porta deve essere tra 1 e 65535")), null;
-  const session: Session = {
-    ...s,
-    protocol: type, baud: +r.baud, x11: !!r.x11, agentForward: !!r.agentForward,
-    host: serial ? r.device : r.host.trim(), port: serial ? 0 : port,
-    user: type === "ssh" ? r.user.trim() : type === "rdp" || type === "vnc" ? r.user2.trim() : "", name: r.name.trim(), folder: cleanFolder(r.folder),
-    env: r.env as Session["env"], tags: parseTags(r.tags), favorite: !!r.favorite, notes: r.notes.trim(),
-    startCommand: r.startCommand.trim(), openWith: r.openWith as Session["openWith"],
-    auth: r.auth as Session["auth"], keyPath: r.keyPath.trim(), jump: serial ? "" : r.jump,
-  };
-  return saveSession(session, r.secret ? r.secret : r.forget ? "" : null);
-}
-
 export async function saveSession(session: Session, secret: string | null): Promise<Session | null> {
   const id = session.id || uid();
   try {
@@ -290,6 +202,40 @@ export async function saveSession(session: Session, secret: string | null): Prom
   }
 }
 
+export const ago = (t: number) => {
+  const m = Math.round((Date.now() - t) / 60000);
+  const rel = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+  if (m < 60) return m < 1 ? tr("adesso") : rel.format(-m, "minute");
+  if (m < 60 * 24) return rel.format(-Math.round(m / 60), "hour");
+  return rel.format(-Math.round(m / 1440), "day");
+};
+
+/** Stessa cartella, stesso colore: i gruppi si riconoscono a colpo d'occhio. Il rosso è solo per la produzione. */
+export function tone(s: Session) {
+  if (s.env === "prod") return "red";
+  const tones = ["blue", "green", "violet", "yellow", "pink"];
+  let n = 0;
+  for (const c of s.folder) n = (n * 31 + c.charCodeAt(0)) >>> 0;
+  return tones[n % tones.length];
+}
+
+/** Comando equivalente da usare in un altro terminale. */
+export async function copySsh(s: Session) {
+  const target = (x: Session, sep: string) => `${x.user}@${x.host}${sep}`;
+  const word = (t: string) => (/^[\w@%+=:,./~-]+$/.test(t) ? t : `'${t.replace(/'/g, `'\\''`)}'`);
+  const hops: string[] = [];
+  const seen = new Set([s.id]);
+  for (let j = allSessions().find((x) => x.id === s.jump); j && !seen.has(j.id); j = allSessions().find((x) => x.id === j!.jump)) {
+    seen.add(j.id);
+    hops.unshift(target(j, `:${j.port}`));
+  }
+  const parts = ["ssh"];
+  if (hops.length) parts.push("-J", word(hops.join(",")));
+  if (s.auth === "key" && s.keyPath) parts.push("-i", word(s.keyPath));
+  if (s.port !== 22) parts.push("-p", String(s.port));
+  await writeText([...parts, word(target(s, ""))].join(" "));
+  toast(tr("Comando copiato"));
+}
 // ---- tunnel ----
 
 const KINDS: Record<TunnelSpec["kind"], string> = { local: tr("Locale"), remote: tr("Remoto"), dynamic: "SOCKS5" };
@@ -314,33 +260,12 @@ export function tunnelsView(): HTMLElement {
     await reload();
   };
   const add = async () => {
-    const r = await dialog({
-      title: tr("Nuovo tunnel"),
-      ok: tr("Avvia"),
-      fields: [
-        {
-          name: "kind", label: tr("Tipo"), type: "select", value: "local",
-          options: [
-            ["local", tr("Locale: raggiungi un servizio del server")],
-            ["remote", tr("Remoto: esponi al server un servizio tuo")],
-            ["dynamic", tr("SOCKS5: naviga attraverso il server")],
-          ],
-        },
-        { name: "listen", label: tr("Porta in ascolto"), type: "number", value: "0", required: true, hint: tr("0 = scelta automaticamente") },
-        { name: "host", label: tr("Host di destinazione"), value: "localhost", required: true, when: (v) => v.kind !== "dynamic" },
-        { name: "port", label: tr("Porta di destinazione"), type: "number", required: true, when: (v) => v.kind !== "dynamic" },
-      ],
-    });
-    if (!r) return;
-    const t: TunnelSpec = {
-      id: uid(), kind: r.kind as TunnelSpec["kind"], listenPort: +r.listen,
-      targetHost: r.host.trim(), targetPort: +r.port,
-    };
-    const valid = (n: number, min: number) => Number.isInteger(n) && n >= min && n <= 65535;
-    if (!valid(t.listenPort, 0) || (t.kind !== "dynamic" && !valid(t.targetPort, 1))) return fail(tr("Porta non valida"));
+    const t = await newTunnel(tab.title);
+    if (!t) return;
     await tab.startTunnel(t);
     s.tunnels.push(t);
     await persist();
+    tab.changed();
   };
   return h(
     "div",
@@ -356,6 +281,7 @@ export function tunnelsView(): HTMLElement {
         if (port !== undefined) await tab.stopTunnel(t.id);
         s.tunnels = s.tunnels.filter((x) => x.id !== t.id);
         await persist();
+        tab.changed();
       };
       return h(
         "div",

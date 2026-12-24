@@ -1,0 +1,12 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "build": {
+    "beforeDevCommand": "npm run motore && npm run dev",
+    "beforeBuildCommand": "npm run motore && npm run build"
+  },
+  "bundle": {
+    "resources": {
+      "engine/": "engine/"
+    }
+  }
+}

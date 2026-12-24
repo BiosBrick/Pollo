@@ -5,7 +5,7 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { isSsh } from "./api";
 import { reload } from "./sessions";
 import { openView, tabs, type View } from "./terminal";
-import { dialog, fail, h, toast } from "./ui";
+import { dialog, fail, h, icon, toast } from "./ui";
 import { tr } from "./i18n";
 
 interface Key {
@@ -25,13 +25,14 @@ function keysView(): View {
     const keys = await invoke<Key[]>("keys_list");
     list.replaceChildren(
       ...keys.map((k) =>
-        h("div", { className: "card" },
+        h("div", { className: "card", "data-tone": k.kind.toLowerCase().includes("ed25519") ? "green" : "blue" },
+          h("span", { className: "badge" }, icon("key")),
           h("div", { className: "grow" }, h("strong", {}, k.name), h("small", {}, `${k.kind}\n${k.fingerprint}`)),
           button(tr("Copia pubblica"), async () => { await writeText(k.public); toast(tr("Chiave pubblica copiata")); }),
           button(tr("Installa su un server…"), () => install(k))),
       ),
     );
-    if (!keys.length) list.append(h("p", { className: "empty" }, tr("Nessuna chiave in ~/.ssh.")));
+    if (!keys.length) list.append(h("div", { className: "nothing", "data-tone": "green" }, h("span", { className: "badge" }, icon("key")), h("strong", {}, tr("Nessuna chiave in ~/.ssh.")), h("p", {}, tr("Con una chiave entri nei server senza scrivere la password ogni volta."))));
   }
 
   async function install(k: Key) {
@@ -67,7 +68,7 @@ function keysView(): View {
 
   const add = h("button", { type: "button", className: "primary", onclick: () => void create().catch(fail) }, tr("Nuova chiave…"));
   return {
-    el: h("div", { className: "view page" }, h("header", {}, h("h2", { className: "grow" }, tr("Chiavi SSH")), add), list),
+    el: h("div", { className: "view page" }, h("header", {}, h("div", { className: "grow" }, h("h2", {}, tr("Chiavi SSH")), h("small", {}, tr("Entra nei server senza password: installa la chiave una volta sola."))), add), list),
     live: false,
     focus: () => void refresh().catch(fail),
   };

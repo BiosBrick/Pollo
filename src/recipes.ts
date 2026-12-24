@@ -1,7 +1,7 @@
 // Ricette: comandi riutilizzabili con variabili, inviati al terminale.
 import { invoke } from "@tauri-apps/api/core";
-import { uid, write } from "./api";
-import { active, broadcast, targets } from "./terminal";
+import { editRecipe } from "./editor";
+import { active, broadcast, send, targets } from "./terminal";
 import { confirm, dialog, fail, h, iconButton, menu } from "./ui";
 import { tr } from "./i18n";
 
@@ -81,24 +81,15 @@ export async function cook(r: Recipe) {
     if (!v) return;
     text = text.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_, n) => v[names.indexOf(n)]);
   }
-  if (r.run) await write(to.map((p) => p.id), `${text.replace(/\r?\n/g, "\r")}\r`);
+  if (r.run) await send(to, `${text.replace(/\r?\n/g, "\r")}\r`);
   // Come un incolla: più righe non partono da sole se la shell lo supporta.
   else to[0].term.paste(text);
   active?.current?.term.focus();
 }
 
 export async function edit(r?: Recipe) {
-  const v = await dialog({
-    title: r ? tr("Modifica ricetta") : tr("Nuova ricetta"),
-    ok: tr("Salva"),
-    fields: [
-      { name: "name", label: tr("Nome"), value: r?.name, required: true },
-      { name: "command", label: tr("Comando"), type: "area", value: r?.command, required: true, placeholder: tr("journalctl -u {{servizio}} -n 100"), hint: tr("{{nome}} diventa una domanda al momento dell'uso.") },
-      { name: "run", label: tr("Esegui subito, senza aspettare Invio"), type: "checkbox", value: r?.run ? "1" : "" },
-    ],
-  });
-  if (!v) return;
-  const next: Recipe = { id: r?.id ?? uid(), name: v.name.trim(), command: v.command.trimEnd(), run: !!v.run };
+  const next = await editRecipe(r);
+  if (!next) return;
   await store([...recipes.filter((x) => x.id !== next.id), next]).catch(fail);
 }
 

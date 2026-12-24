@@ -1,9 +1,11 @@
+import { refreshAi } from "./ai";
+import { openGuides } from "./guides";
+import { loadRecordings } from "./tape";
 import "./style.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { address, bytes, ENVS, isMac, isSsh, label, parseTarget, type Prompt, type Session, type Stats } from "./api";
 import { openFiles } from "./commander";
 import "./desktop";
@@ -13,8 +15,8 @@ import { home, reopen, showHome } from "./home";
 import { openPalette, type Command } from "./palette";
 import { cook, edit as editRecipe, loadRecipes, recipes, recipesView } from "./recipes";
 import { openServer } from "./server";
-import { allSessions, editSession, importConfig, loadUsage, menuExtras, reload, saveTab, sessionsView, tunnelsView } from "./sessions";
-import { editSettings } from "./preferences";
+import { allSessions, copySsh, editSession, importConfig, loadUsage, menuExtras, reload, saveTab, sessionsView, tunnelsView } from "./sessions";
+import { openSettings, resumeSettings } from "./preferences";
 import { isLight, settings } from "./settings";
 import { exportSessions, importSessions, openKeys, openLicenses } from "./tools";
 import {
@@ -62,23 +64,6 @@ const goHome = (on = true) => {
   if (!homeOpen) activate(active);
 };
 
-/** Comando equivalente da usare in un altro terminale. */
-async function copySsh(s: Session) {
-  const target = (x: Session, sep: string) => `${x.user}@${x.host}${sep}`;
-  const word = (t: string) => (/^[\w@%+=:,./~-]+$/.test(t) ? t : `'${t.replace(/'/g, `'\\''`)}'`);
-  const hops: string[] = [];
-  const seen = new Set([s.id]);
-  for (let j = allSessions().find((x) => x.id === s.jump); j && !seen.has(j.id); j = allSessions().find((x) => x.id === j!.jump)) {
-    seen.add(j.id);
-    hops.unshift(target(j, `:${j.port}`));
-  }
-  const parts = ["ssh"];
-  if (hops.length) parts.push("-J", word(hops.join(",")));
-  if (s.auth === "key" && s.keyPath) parts.push("-i", word(s.keyPath));
-  if (s.port !== 22) parts.push("-p", String(s.port));
-  await writeText([...parts, word(target(s, ""))].join(" "));
-  toast(tr("Comando copiato"));
-}
 menuExtras.push((s) =>
   isSsh(s)
     ? [[tr("Gestisci i file"), () => openFiles(s)], [tr("Cruscotto del server"), () => openServer(s)], [tr("Copia comando ssh"), () => copySsh(s)]]
@@ -103,12 +88,15 @@ function palette() {
         { title: tr("Dividi a destra"), hint: key("D"), run: () => split("row") },
         { title: tr("Dividi in basso"), hint: key(isMac ? "⇧D" : "E"), run: () => split("column") },
         { title: tr("Cerca nel terminale"), hint: key("F"), run: () => pane.find() },
-        { title: pane.recording ? tr("Ferma registrazione") : tr("Registra il terminale"), run: () => pane.record() },
+        { title: tr("Memoria dei comandi"), hint: key("J"), run: () => active?.toggleStory() },
+        { title: pane.taping ? tr("Ferma e rivedi la registrazione") : tr("Registra le operazioni…"), run: () => pane.tape() },
+        { title: pane.recording ? tr("Ferma il video") : tr("Registra un video (.cast)…"), run: () => pane.record() },
         { title: broadcast ? tr("Smetti di scrivere in più terminali") : tr("Scrivi in più terminali"), run: () => setBroadcast(broadcast ? null : "tab") },
       ]
     : [];
   openPalette(
     [
+      { title: tr("Registrazioni e guide"), run: () => openGuides() },
       ...allSessions().map((s) => ({ title: label(s), hint: s.folder || tr("Connessione"), run: () => openSession(s) })),
       ...allSessions().filter(isSsh).flatMap((s) => [
         { title: tr`File di ${label(s)}`, hint: tr("Gestore file"), run: () => openFiles(s) },
@@ -119,14 +107,14 @@ function palette() {
       ...here,
       { title: tr("Terminale locale"), hint: key("T"), run: () => openTab(null) },
       { title: tr("Le tue connessioni"), hint: key("O"), run: () => goHome() },
-      { title: tr("Nuova connessione con guida"), run: guide },
+      { title: tr("Nuovo"), hint: key("N"), run: () => guide() },
       { title: tr("Nuova connessione, modulo completo"), run: () => editSession() },
       { title: tr("Nuova ricetta"), run: () => editRecipe() },
       { title: tr("Flotta: un comando su più server"), run: () => openFleet() },
       { title: tr("Chiavi SSH"), run: openKeys },
       { title: tr("Mostra i file del server"), run: () => show("files") },
       { title: tr("Mostra i tunnel"), run: () => show("tunnels") },
-      { title: tr("Impostazioni"), hint: key(isMac ? "," : "I"), run: editSettings },
+      { title: tr("Impostazioni"), hint: key(isMac ? "," : "I"), run: openSettings },
       { title: tr("Tema chiaro o scuro"), run: toggleTheme },
       { title: tr("Importa da ~/.ssh/config"), run: importConfig },
       { title: tr("Importa sessioni da file"), run: importSessions },
@@ -141,18 +129,28 @@ function palette() {
 }
 
 const castBtn = iconButton("cast", tr("Scrivi in più terminali"), () => setBroadcast(broadcast ? null : "tab"));
+const tapeBtn = iconButton("record", tr("Registra le operazioni"), () => {
+  const pane = homeOpen ? null : active?.current;
+  if (!pane) return toast(tr("Apri prima un terminale: la registrazione parte da lì."));
+  void pane.tape().catch(fail);
+});
+tapeBtn.classList.add("tape-btn");
+const themeBtn = iconButton("moon", tr("Tema chiaro o scuro"), toggleTheme);
+const storyBtn = iconButton("history", tr`Memoria dei comandi (${mod}J)`, () => active?.current && active.toggleStory());
 const homeBtn = iconButton("home", tr`Le tue connessioni (${mod}O)`, () => goHome(!homeOpen));
 $("tabbar").prepend(homeBtn);
 $("tools").append(
+  tapeBtn,
   iconButton("search", tr`Palette comandi (${mod}K)`, palette),
   iconButton("fleet", tr("Flotta: un comando su più server"), () => openFleet()),
   iconButton("key", tr("Chiavi SSH"), openKeys),
-  iconButton("plus", tr`Nuovo terminale locale (${mod}T)`, () => openTab(null)),
+  iconButton("plus", tr`Nuovo (${mod}N)`, () => guide()),
   iconButton("right", tr`Dividi a destra (${mod}D)`, () => split("row")),
   iconButton("down", tr`Dividi in basso (${mod}${isMac ? "⇧D" : "E"})`, () => split("column")),
   castBtn,
-  iconButton("theme", tr("Tema chiaro o scuro"), toggleTheme),
-  iconButton("gear", tr`Impostazioni (${isMac ? "⌘," : "Ctrl+Shift+I"})`, () => void editSettings()),
+  storyBtn,
+  themeBtn,
+  iconButton("gear", tr`Impostazioni (${isMac ? "⌘," : "Ctrl+Shift+I"})`, () => openSettings()),
 );
 
 function tabButton(t: Tab) {
@@ -184,7 +182,7 @@ let opened = false;
 
 function saveWorkspace() {
   // Finché non si apre nulla restano valide le schede della volta precedente.
-  if (tabs.length) opened = true;
+  if (tabs.some((t) => t.session)) opened = true;
   if (!workspaceReady || !opened) return;
   // "id" per il terminale, "id#File" o "id#Server" per le altre viste.
   const ids = tabs.filter((t) => t.session?.id).map((t) => t.session!.id + (t.extra ? `#${t.name}` : ""));
@@ -226,7 +224,7 @@ function renderStatus() {
     if (t.session && !t.session.id && !t.extra && t.live) {
       out.push(h("button", { type: "button", onclick: () => void saveTab(t).catch(fail) }, tr("Salva questa connessione")));
     }
-    if (t.current?.recording) out.push(h("span", { className: "rec" }, tr("Registrazione in corso")));
+    if (t.current?.recording) out.push(h("span", { className: "rec" }, tr("Video in registrazione")));
     const s = t.state === "on" ? stats.get(t) : null;
     if (s) {
       out.push(
@@ -244,6 +242,16 @@ function render() {
   if (!tabs.length) homeOpen = true;
   showHome(homeOpen);
   homeBtn.setAttribute("aria-pressed", String(homeOpen));
+  // L'icona mostra il tema in uso: luna per lo scuro, sole per il chiaro.
+  themeBtn.replaceChildren(icon(isLight() ? "sun" : "moon"));
+  const pane = homeOpen ? null : active?.current;
+  const n = pane?.memory.tape?.length ?? 0;
+  tapeBtn.classList.toggle("taping", !!pane?.taping);
+  tapeBtn.title = pane?.taping ? tr("Ferma e rivedi la registrazione") : tr("Registra le operazioni");
+  tapeBtn.setAttribute("aria-label", tapeBtn.title);
+  tapeBtn.replaceChildren(icon(pane?.taping ? "stop" : "record"), h("span", {}, pane?.taping ? tr`Ferma, ${n}` : tr("Registra")));
+  storyBtn.disabled = homeOpen || !active?.current;
+  storyBtn.setAttribute("aria-pressed", String(!homeOpen && !!active?.story));
   saveWorkspace();
   $("tabs").replaceChildren(...tabs.map(tabButton));
   [...$("side-tabs").children].forEach((b, i) =>
@@ -302,19 +310,22 @@ addEventListener(
     if (!ours || document.querySelector("dialog[open]")) return;
     const digit = /^Digit([1-9])$/.exec(e.code);
     let run: (() => unknown) | undefined;
-    if (homeOpen && /^Key[DEF]$/.test(e.code)) return;
+    if (homeOpen && /^(Key[DEFJ]|Arrow.*)$/.test(e.code)) return;
     if (digit) run = () => tabs[+digit[1] - 1] && activate(tabs[+digit[1] - 1]);
     else if (e.code === "KeyD" && isMac && e.shiftKey) run = () => split("column");
-    else if (e.code === (isMac ? "Comma" : "KeyI")) run = editSettings;
+    else if (e.code === (isMac ? "Comma" : "KeyI")) run = openSettings;
     else if (e.code === "KeyE" && !isMac) run = () => split("column");
     else
       run = ({
+        KeyN: () => guide(),
         KeyT: () => openTab(null),
         KeyO: () => goHome(!homeOpen),
         KeyW: () => homeOpen ? goHome(false) : active && (active.current && active.panes.length > 1 ? active.closePane(active.current) : askClose(active)),
         KeyD: () => split("row"),
         KeyF: () => active?.current?.find(),
         KeyK: palette,
+        KeyJ: () => active?.current && active.toggleStory(),
+        ...(active?.current && { ArrowUp: () => active?.current?.memory.jump(-1), ArrowDown: () => active?.current?.memory.jump(1) }),
         Equal: () => zoom(1),
         Minus: () => zoom(-1),
         Digit0: () => zoom(0),
@@ -390,11 +401,12 @@ void getCurrentWebview().onDragDropEvent(({ payload: p }) => {
 
 void getCurrentWindow().onCloseRequested(async (e) => {
   const n = tabs.filter((t) => t.session && t.live).length;
-  if (!n) return;
+  const taping = tabs.some((t) => t.panes.some((p) => p.taping));
+  if (!n && !taping) return;
   e.preventDefault();
   const r = await dialog({
     title: tr("Chiudere Shellhen?"),
-    message: n === 1 ? tr("C'è una sessione attiva.") : tr`Ci sono ${n} sessioni attive.`,
+    message: [n && (n === 1 ? tr("C'è una sessione attiva.") : tr`Ci sono ${n} sessioni attive.`), taping && tr("Una registrazione è in corso: chiudendo andrà persa.")].filter(Boolean).join(" "),
     ok: tr("Chiudi tutto"),
   });
   if (r) await getCurrentWindow().destroy();
@@ -406,3 +418,8 @@ render();
 reload().catch(fail).finally(loadWorkspace);
 loadUsage().catch(fail);
 loadRecipes().catch(fail);
+loadRecordings().catch(fail);
+refreshAi().catch(fail);
+addEventListener("guide", (e) => openGuides((e as CustomEvent<string>).detail));
+addEventListener("recordings", () => tabs.forEach((t) => t.story?.paint()));
+resumeSettings();

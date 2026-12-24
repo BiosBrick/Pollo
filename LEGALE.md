@@ -26,6 +26,12 @@ Regole pratiche per ridurre i rischi. Non sono un parere legale: prima di vender
 - Su Linux si distribuiscono solo `.deb` e `.rpm`, che usano WebKitGTK del sistema. Un AppImage la incorporerebbe, con gli obblighi della licenza LGPL.
 - Server X, client RDP e agent SSH non sono inclusi: l'app usa quelli che l'utente ha già installato.
 
+## AI locale
+
+- Il motore è llama.cpp (MIT), compilato da `scripts/motore.mjs` da un commit preciso e senza modifiche. Le licenze sue e del codice che contiene finiscono nell'app, in `LICENZE-MOTORE.txt`.
+- Il modello (Gemma 4 E2B, Apache 2.0) non è incluso nei pacchetti: lo scarica l'utente dalla pagina ufficiale di Google su Hugging Face. Prima di cambiarlo va controllata la licenza: alcune versioni precedenti di Gemma ne hanno una più restrittiva.
+- "Gemma" si usa solo per dire quale modello è, precisando che non c'è affiliazione con Google.
+
 ## Nomi e marchi
 
 - I nomi di altri prodotti compaiono solo dove servono a indicare compatibilità. Non si usano loghi altrui, né formule come "alternativa a…" nel nome o nell'icona.

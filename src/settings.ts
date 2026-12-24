@@ -44,6 +44,19 @@ const DEFAULTS = {
   reconnect: true,
   /** Programma con cui aprire i file remoti; vuoto = quello di testo del sistema. */
   editor: "",
+  accent: "giallo",
+  /** Riconosce i comandi eseguiti e segnala cosa cambia. */
+  memory: true,
+};
+
+/** Colore principale: per il tema scuro e per quello chiaro, sempre leggibile col testo scuro sopra. */
+export const ACCENTS: Record<string, { name: string; colors: [string, string] }> = {
+  giallo: { name: "Giallo", colors: ["#ffd23f", "#f2b705"] },
+  arancio: { name: "Arancio", colors: ["#ffa24d", "#f08a24"] },
+  rosa: { name: "Rosa", colors: ["#ff8fb8", "#f2729f"] },
+  viola: { name: "Viola", colors: ["#c3a2ff", "#a887f5"] },
+  azzurro: { name: "Azzurro", colors: ["#5cc8f5", "#35aee0"] },
+  verde: { name: "Verde", colors: ["#7fd88f", "#4dbb64"] },
 };
 export type Settings = typeof DEFAULTS;
 
@@ -60,6 +73,7 @@ function read(): Settings {
   return { ...DEFAULTS, ...saved };
 }
 
+export const DEFAULT_SETTINGS: Readonly<Settings> = DEFAULTS;
 export const settings = read();
 export const saveSettings = () => { localStorage.settings = JSON.stringify(settings); };
 
@@ -67,5 +81,10 @@ export const systemLight = matchMedia("(prefers-color-scheme: light)");
 export const isLight = () => (settings.theme === "system" ? systemLight.matches : settings.theme === "light");
 export const terminalTheme = (): ITheme =>
   (SCHEMES[settings.scheme] ?? (isLight() ? SCHEMES.giorno : SCHEMES.notte)).theme;
+/** Sfondo del terminale chiaro: i testi sovrapposti devono essere scuri. */
+export const lightTerminal = () => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(terminalTheme().background!.slice(i, i + 2), 16));
+  return r * 0.299 + g * 0.587 + b * 0.114 > 140;
+};
 export const terminalFont = () =>
   `${settings.fontFamily ? `${JSON.stringify(settings.fontFamily)}, ` : ""}"JetBrains Mono", "SF Mono", Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace`;

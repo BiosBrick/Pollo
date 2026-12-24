@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { engine, tr } from "./i18n";
 
 export interface TunnelSpec {
   id: string;
@@ -34,7 +35,7 @@ export interface Session {
   openWith: "" | "terminal" | "files" | "server";
 }
 
-export const ENVS: Record<string, string> = { dev: "Sviluppo", test: "Test", prod: "Produzione" };
+export const ENVS: Record<string, string> = { dev: tr("Sviluppo"), test: "Test", prod: tr("Produzione") };
 
 export interface Entry {
   name: string;
@@ -123,15 +124,15 @@ export function parseTarget(text: string): Session | null {
 export function explain(e: unknown): string {
   const t = String(e);
   const hints: [RegExp, string][] = [
-    [/lookup|resolve|nodename|name or service|host.*(unknown|not known|sconosciuto)/i, "L'indirizzo non esiste o manca la connessione a internet. Controlla che il nome sia scritto bene."],
-    [/refused/i, "Il computer risponde, ma non accetta connessioni su questa porta. Controlla la porta e che il servizio sia attivo."],
-    [/non risponde|timed? ?out|tempo scaduto/i, "Il computer non risponde. Può essere spento, fuori dalla tua rete o protetto da un firewall o una VPN."],
-    [/unreachable|no route/i, "Il computer non è raggiungibile da questa rete. Se serve una VPN, attivala e riprova."],
-    [/accesso negato/i, "Utente, password o chiave non sono corretti."],
-    [/no common|algorithm/i, "Il server usa metodi di cifratura troppo vecchi o non compatibili."],
+    [/lookup|resolve|nodename|name or service|host.*(unknown|not known|sconosciuto)/i, tr("L'indirizzo non esiste o manca la connessione a internet. Controlla che il nome sia scritto bene.")],
+    [/refused/i, tr("Il computer risponde, ma non accetta connessioni su questa porta. Controlla la porta e che il servizio sia attivo.")],
+    [/non risponde|timed? ?out|tempo scaduto/i, tr("Il computer non risponde. Può essere spento, fuori dalla tua rete o protetto da un firewall o una VPN.")],
+    [/unreachable|no route/i, tr("Il computer non è raggiungibile da questa rete. Se serve una VPN, attivala e riprova.")],
+    [/accesso negato/i, tr("Utente, password o chiave non sono corretti.")],
+    [/no common|algorithm/i, tr("Il server usa metodi di cifratura troppo vecchi o non compatibili.")],
   ];
   const hint = hints.find(([r]) => r.test(t))?.[1];
-  return hint ? `${t}\n${hint}` : t;
+  return hint ? `${engine(t)}\n${hint}` : engine(t);
 }
 
 // I tasti devono arrivare in ordine: un solo invio alla volta, e nel

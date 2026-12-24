@@ -1,3 +1,4 @@
+import { engine, tr } from "./i18n";
 type Child = Node | string | null | undefined | false;
 
 export function h<K extends keyof HTMLElementTagNameMap>(
@@ -76,7 +77,7 @@ export function toast(text: string, error = false) {
   setTimeout(() => t.remove(), error ? 9000 : 4000);
 }
 
-export const fail = (e: unknown) => toast(String(e), true);
+export const fail = (e: unknown) => toast(engine(e), true);
 
 export interface DialogField {
   name: string;
@@ -184,7 +185,7 @@ export function dialog(o: DialogOptions): Promise<Record<string, string> | null>
       }
       g.append(row);
     }
-    const cancel = h("button", { type: "button" }, o.cancel ?? "Annulla");
+    const cancel = h("button", { type: "button" }, o.cancel ?? tr("Annulla"));
     const d = h(
       "dialog",
       {},
@@ -234,7 +235,7 @@ export function choose<T>(title: string, choices: Choice<T>[], message = ""): Pr
       ...choices.map((c) =>
         h("button", { type: "button", className: "choice", onclick: () => { result = c.value; d.close(); } },
           icon(c.icon), h("span", {}, h("strong", {}, c.title), h("small", {}, c.text)))),
-      h("menu", {}, h("button", { type: "button", onclick: () => d.close() }, "Annulla")),
+      h("menu", {}, h("button", { type: "button", onclick: () => d.close() }, tr("Annulla"))),
     );
     d.onclose = () => { d.remove(); resolve(result); };
     document.body.append(d);

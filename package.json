@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "testi": "node scripts/testi.mjs",
     "licenze": "node scripts/licenze.mjs",
     "tauri": "tauri"
   },

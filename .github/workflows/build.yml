@@ -46,6 +46,8 @@ jobs:
       - run: npm ci
       - name: Controllo licenze
         run: npm run licenze -- --verifica
+      - name: Controllo traduzioni
+        run: npm run testi
       - run: npm run build
       - run: cargo test --locked
         working-directory: src-tauri

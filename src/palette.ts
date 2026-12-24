@@ -1,5 +1,6 @@
 // Palette comandi: ogni azione, sessione e ricetta a portata di tastiera.
 import { h, fail } from "./ui";
+import { tr } from "./i18n";
 
 export interface Command {
   title: string;
@@ -23,11 +24,11 @@ function score(text: string, query: string): number {
   return gaps;
 }
 
-export function openPalette(commands: Command[], fallback: (text: string) => Command | null = () => null, placeholder = "Cerca azioni, connessioni e ricette, o scrivi utente@host") {
+export function openPalette(commands: Command[], fallback: (text: string) => Command | null = () => null, placeholder = tr("Cerca azioni, connessioni e ricette, o scrivi utente@host")) {
   if (document.querySelector("dialog[open]")) return;
   const input = h("input", { type: "text", placeholder, spellcheck: false, role: "combobox", "aria-expanded": "true", "aria-controls": "palette-list" });
   const list = h("div", { id: "palette-list", role: "listbox" });
-  const d = h("dialog", { className: "palette", "aria-label": "Palette comandi" }, input, list);
+  const d = h("dialog", { className: "palette", "aria-label": tr("Palette comandi") }, input, list);
   const back = document.activeElement as HTMLElement | null;
   let shown: Command[] = [];
   let at = 0;
@@ -60,7 +61,7 @@ export function openPalette(commands: Command[], fallback: (text: string) => Com
         return row;
       }),
     );
-    if (!shown.length) list.append(h("p", { className: "empty" }, "Nessun risultato."));
+    if (!shown.length) list.append(h("p", { className: "empty" }, tr("Nessun risultato.")));
     paint();
   };
   input.oninput = update;

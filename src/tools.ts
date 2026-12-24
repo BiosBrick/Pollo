@@ -6,6 +6,7 @@ import { isSsh } from "./api";
 import { reload } from "./sessions";
 import { openView, tabs, type View } from "./terminal";
 import { dialog, fail, h, toast } from "./ui";
+import { tr } from "./i18n";
 
 interface Key {
   name: string;
@@ -26,77 +27,77 @@ function keysView(): View {
       ...keys.map((k) =>
         h("div", { className: "card" },
           h("div", { className: "grow" }, h("strong", {}, k.name), h("small", {}, `${k.kind}\n${k.fingerprint}`)),
-          button("Copia pubblica", async () => { await writeText(k.public); toast("Chiave pubblica copiata"); }),
-          button("Installa su un server…", () => install(k))),
+          button(tr("Copia pubblica"), async () => { await writeText(k.public); toast(tr("Chiave pubblica copiata")); }),
+          button(tr("Installa su un server…"), () => install(k))),
       ),
     );
-    if (!keys.length) list.append(h("p", { className: "empty" }, "Nessuna chiave in ~/.ssh."));
+    if (!keys.length) list.append(h("p", { className: "empty" }, tr("Nessuna chiave in ~/.ssh.")));
   }
 
   async function install(k: Key) {
     const ready = tabs.filter((t) => isSsh(t.session) && t.connected && t.live);
-    if (!ready.length) return fail("Prima apri una sessione sul server in cui installare la chiave");
+    if (!ready.length) return fail(tr("Prima apri una sessione sul server in cui installare la chiave"));
     const r = await dialog({
-      title: "Installa chiave",
-      message: `${k.name} potrà accedere al server senza password, con l'utente della sessione.`,
-      ok: "Installa",
+      title: tr("Installa chiave"),
+      message: tr`${k.name} potrà accedere al server senza password, con l'utente della sessione.`,
+      ok: tr("Installa"),
       fields: [{ name: "conn", label: "Server", type: "select", value: ready[0].connId, options: ready.map((t) => [t.connId, t.title]) }],
     });
     if (!r) return;
     await invoke("key_install", { connId: r.conn, public: k.public });
-    toast("Chiave installata");
+    toast(tr("Chiave installata"));
   }
 
   async function create() {
     const r = await dialog({
-      title: "Nuova chiave Ed25519",
-      ok: "Crea",
+      title: tr("Nuova chiave Ed25519"),
+      ok: tr("Crea"),
       fields: [
-        { name: "name", label: "Nome del file", value: "id_ed25519", required: true, hint: "Salvata in ~/.ssh. Le chiavi esistenti non vengono mai sovrascritte." },
-        { name: "a", label: "Passphrase", type: "password", hint: "Consigliata: protegge la chiave se il file viene copiato." },
-        { name: "b", label: "Ripeti passphrase", type: "password" },
+        { name: "name", label: tr("Nome del file"), value: "id_ed25519", required: true, hint: tr("Salvata in ~/.ssh. Le chiavi esistenti non vengono mai sovrascritte.") },
+        { name: "a", label: "Passphrase", type: "password", hint: tr("Consigliata: protegge la chiave se il file viene copiato.") },
+        { name: "b", label: tr("Ripeti passphrase"), type: "password" },
       ],
     });
     if (!r) return;
-    if (r.a !== r.b) return fail("Le passphrase non coincidono");
+    if (r.a !== r.b) return fail(tr("Le passphrase non coincidono"));
     await invoke("key_generate", { name: r.name.trim(), passphrase: r.a });
-    toast("Chiave creata");
+    toast(tr("Chiave creata"));
     await refresh();
   }
 
-  const add = h("button", { type: "button", className: "primary", onclick: () => void create().catch(fail) }, "Nuova chiave…");
+  const add = h("button", { type: "button", className: "primary", onclick: () => void create().catch(fail) }, tr("Nuova chiave…"));
   return {
-    el: h("div", { className: "view page" }, h("header", {}, h("h2", { className: "grow" }, "Chiavi SSH"), add), list),
+    el: h("div", { className: "view page" }, h("header", {}, h("h2", { className: "grow" }, tr("Chiavi SSH")), add), list),
     live: false,
     focus: () => void refresh().catch(fail),
   };
 }
 
 function licensesView(): View {
-  const text = h("pre", {}, "Caricamento…");
+  const text = h("pre", {}, tr("Caricamento…"));
   return {
-    el: h("div", { className: "view page" }, h("h2", {}, "Licenze di terze parti"), text),
+    el: h("div", { className: "view page" }, h("h2", {}, tr("Licenze di terze parti")), text),
     live: false,
     start: () => void invoke<string>("licenses").then((t) => { text.textContent = t; }, fail),
   };
 }
 
-export const openKeys = () => openView("Chiavi SSH", keysView);
-export const openLicenses = () => openView("Licenze", licensesView);
+export const openKeys = () => openView(tr("Chiavi SSH"), keysView);
+export const openLicenses = () => openView(tr("Licenze"), licensesView);
 
 const JSON_FILE = [{ name: "JSON", extensions: ["json"] }];
 
 export async function exportSessions() {
-  const path = await save({ title: "Esporta sessioni", defaultPath: "sessioni.json", filters: JSON_FILE });
+  const path = await save({ title: tr("Esporta sessioni"), defaultPath: tr("sessioni.json"), filters: JSON_FILE });
   if (!path) return;
   const n = await invoke<number>("sessions_export", { path });
-  toast(`Sessioni esportate: ${n}. Le password non sono incluse.`);
+  toast(tr`Sessioni esportate: ${n}. Le password non sono incluse.`);
 }
 
 export async function importSessions() {
-  const path = await open({ title: "Importa sessioni", filters: JSON_FILE });
+  const path = await open({ title: tr("Importa sessioni"), filters: JSON_FILE });
   if (!path) return;
   const n = await invoke<number>("sessions_import", { path });
   await reload();
-  toast(`Sessioni importate: ${n}`);
+  toast(tr`Sessioni importate: ${n}`);
 }

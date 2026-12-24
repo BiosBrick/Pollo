@@ -4,6 +4,7 @@ import { explain, address, isSsh, label, uid, type Session } from "./api";
 import { allSessions } from "./sessions";
 import { openView, otherConns, type Tab, type View } from "./terminal";
 import { confirm, fail, h } from "./ui";
+import { tr } from "./i18n";
 
 interface Event {
   sessionId: string;
@@ -18,10 +19,10 @@ let preset: Set<string> | null = null;
 function fleetView(tab: Tab): View {
   const picks = new Map<string, HTMLInputElement>();
   const hosts = h("div", { className: "hosts" });
-  const command = h("textarea", { rows: 3, spellcheck: false, placeholder: "uptime", "aria-label": "Comando" });
-  const limit = h("input", { type: "number", value: "60", min: "1", max: "3600", "aria-label": "Tempo massimo in secondi" });
-  const go = h("button", { type: "button", className: "primary" }, "Esegui");
-  const stop = h("button", { type: "button", hidden: true }, "Interrompi");
+  const command = h("textarea", { rows: 3, spellcheck: false, placeholder: "uptime", "aria-label": tr("Comando") });
+  const limit = h("input", { type: "number", value: "60", min: "1", max: "3600", "aria-label": tr("Tempo massimo in secondi") });
+  const go = h("button", { type: "button", className: "primary" }, tr("Esegui"));
+  const stop = h("button", { type: "button", hidden: true }, tr("Interrompi"));
   const summary = h("p", { className: "summary", role: "status" });
   const results = h("div", { className: "results" });
   let runId = "";
@@ -31,7 +32,7 @@ function fleetView(tab: Tab): View {
   const chosen = () => allSessions().filter((s) => picks.get(s.id)?.checked);
   const count = () => {
     const n = chosen().length;
-    go.textContent = n ? `Esegui su ${n} server` : "Esegui";
+    go.textContent = n ? tr`Esegui su ${n} server` : tr("Esegui");
     go.disabled = !n || !!runId;
   };
 
@@ -58,10 +59,10 @@ function fleetView(tab: Tab): View {
         };
         all.onchange = () => { mine.forEach((b) => { b.checked = all.checked; }); count(); };
         sync();
-        return h("fieldset", {}, h("legend", {}, h("label", { className: "inline" }, all, name || "Senza cartella")), ...boxes);
+        return h("fieldset", {}, h("legend", {}, h("label", { className: "inline" }, all, name || tr("Senza cartella"))), ...boxes);
       }),
     );
-    if (!picks.size) hosts.append(h("p", { className: "empty" }, "Salva almeno una sessione SSH per usare la Flotta."));
+    if (!picks.size) hosts.append(h("p", { className: "empty" }, tr("Salva almeno una sessione SSH per usare la Flotta.")));
     count();
   }
 
@@ -78,7 +79,7 @@ function fleetView(tab: Tab): View {
     const done = state.size - waiting.length;
     const bad = [...state.values()].filter((e) => e.state === "error" || (e.state === "done" && e.code !== 0)).length;
     summary.textContent = targets.length
-      ? `${done} di ${targets.length} completati${bad ? `, ${bad} con errori` : ""}${groups.size > 1 ? `, ${groups.size} risposte diverse` : ""}`
+      ? tr`${done} di ${targets.length} completati${bad ? tr`, ${bad} con errori` : ""}${groups.size > 1 ? tr`, ${groups.size} risposte diverse` : ""}`
       : "";
     // Prima i gruppi piccoli: di solito sono le eccezioni da guardare.
     const ordered = [...groups.values()].sort((a, b) => a.length - b.length);
@@ -90,14 +91,14 @@ function fleetView(tab: Tab): View {
           "details",
           { open: true, className: ok ? "result" : "result bad" },
           h("summary", {},
-            h("strong", {}, `${g.length} ${g.length === 1 ? "server" : "server uguali"}`),
+            h("strong", {}, `${g.length} ${g.length === 1 ? "server" : tr("server uguali")}`),
             ` ${g.map((e) => name(e.sessionId)).join(", ")}`,
-            h("small", {}, st === "error" ? " Errore" : ok ? "" : ` Codice ${code ?? "sconosciuto"}`)),
-          h("pre", {}, (st === "error" ? explain(output) : output.trimEnd()) || "(nessun output)"),
+            h("small", {}, st === "error" ? tr(" Errore") : ok ? "" : tr` Codice ${code ?? tr("sconosciuto")}`)),
+          h("pre", {}, (st === "error" ? explain(output) : output.trimEnd()) || tr("(nessun output)")),
         );
       }),
       ...waiting.map((e) =>
-        h("p", { className: "empty" }, `${name(e.sessionId)}: ${e.state === "connecting" ? "connessione…" : "in esecuzione…"}`)),
+        h("p", { className: "empty" }, `${name(e.sessionId)}: ${e.state === "connecting" ? tr("connessione…") : tr("in esecuzione…")}`)),
     );
   }
 
@@ -107,8 +108,8 @@ function fleetView(tab: Tab): View {
     if (!cmd || !list.length || runId) return;
     const names = list.slice(0, 8).map(label).join(", ") + (list.length > 8 ? "…" : "");
     const prod = list.filter((s) => s.env === "prod").length;
-    const warn = prod ? `\n\nAttenzione: ${prod} ${prod === 1 ? "è" : "sono"} in produzione.` : "";
-    if (!(await confirm(`Eseguire su ${list.length} server?`, `${cmd}\n\n${names}${warn}`, "Esegui"))) return;
+    const warn = prod ? tr`\n\nAttenzione: ${prod} ${prod === 1 ? tr("è") : tr("sono")} in produzione.` : "";
+    if (!(await confirm(tr`Eseguire su ${list.length} server?`, `${cmd}\n\n${names}${warn}`, tr("Esegui")))) return;
     targets = list;
     state = new Map(list.map((s) => [s.id, { sessionId: s.id, state: "connecting", code: null, output: "" }]));
     const id = (runId = uid());
@@ -135,7 +136,7 @@ function fleetView(tab: Tab): View {
     otherConns.delete(id);
     dispatchEvent(new CustomEvent("conn-ended", { detail: id }));
     for (const e of state.values()) {
-      if (e.state !== "done" && e.state !== "error") state.set(e.sessionId, { ...e, state: "error", output: "Interrotto" });
+      if (e.state !== "done" && e.state !== "error") state.set(e.sessionId, { ...e, state: "error", output: tr("Interrotto") });
     }
     runId = "";
     view.live = false;
@@ -154,10 +155,10 @@ function fleetView(tab: Tab): View {
     el: h(
       "div",
       { className: "view fleet" },
-      h("aside", {}, h("h2", {}, "Flotta"), hosts),
+      h("aside", {}, h("h2", {}, tr("Flotta")), hosts),
       h("section", {},
-        h("div", { className: "field" }, h("span", {}, "Comando"), command),
-        h("div", { className: "actions" }, h("label", { className: "inline" }, "Tempo massimo", limit, "secondi"), stop, go),
+        h("div", { className: "field" }, h("span", {}, tr("Comando")), command),
+        h("div", { className: "actions" }, h("label", { className: "inline" }, tr("Tempo massimo"), limit, tr("secondi")), stop, go),
         summary, results),
     ),
     live: false,
@@ -169,5 +170,5 @@ function fleetView(tab: Tab): View {
 
 export function openFleet(ids?: string[]) {
   preset = ids ? new Set(ids) : null;
-  openView("Flotta", fleetView);
+  openView(tr("Flotta"), fleetView);
 }

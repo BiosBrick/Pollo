@@ -8,6 +8,7 @@ import { settings } from "./settings";
 import { syncDialog } from "./sync";
 import { openers, openExtra, type Tab, type View } from "./terminal";
 import { confirm, dialog, fail, h, icon, iconButton, menu, toast, type MenuItem } from "./ui";
+import { locale, tr } from "./i18n";
 
 interface Listing {
   path: string;
@@ -30,10 +31,10 @@ class Side {
   private order: "name" | "size" | "mtime" = "name";
   private back = false;
   private input = h("input", { spellcheck: false });
-  private filter = h("input", { type: "search", placeholder: "Filtra", className: "filter" });
+  private filter = h("input", { type: "search", placeholder: tr("Filtra"), className: "filter" });
   private heads = h("div", { className: "row heads" });
   list = h("div", { className: "list", tabIndex: 0, role: "listbox", "aria-multiselectable": "true" });
-  private more = iconButton("more", "Altre azioni sui file selezionati", (e) => menu(e, this.onMenu(this.picked)));
+  private more = iconButton("more", tr("Altre azioni sui file selezionati"), (e) => menu(e, this.onMenu(this.picked)));
   private foot = h("small", { className: "foot" });
   el: HTMLElement;
   onOpen: (e: Entry) => void = () => {};
@@ -48,8 +49,8 @@ class Side {
   other?: Side;
 
   constructor(title: string, private read: (path: string) => Promise<Listing>, ...extra: Node[]) {
-    this.input.setAttribute("aria-label", `Percorso: ${title}`);
-    this.filter.setAttribute("aria-label", `Filtra: ${title}`);
+    this.input.setAttribute("aria-label", tr`Percorso: ${title}`);
+    this.filter.setAttribute("aria-label", tr`Filtra: ${title}`);
     this.list.setAttribute("aria-label", title);
     this.input.onkeydown = (e) => { if (e.key === "Enter") void this.load(this.input.value.trim()); };
     this.filter.oninput = () => this.render();
@@ -59,9 +60,9 @@ class Side {
       { className: "side" },
       h("div", { className: "bar" }, h("strong", { className: "name grow" }, title), this.filter, ...extra, this.more),
       h("div", { className: "bar" },
-        iconButton("up", "Cartella superiore", () => this.goUp()),
+        iconButton("up", tr("Cartella superiore"), () => this.goUp()),
         this.input,
-        iconButton("refresh", "Aggiorna", () => void this.load())),
+        iconButton("refresh", tr("Aggiorna"), () => void this.load())),
       this.heads, this.list, this.foot,
     );
   }
@@ -117,8 +118,8 @@ class Side {
         type: "button", className: key,
         onclick: () => { this.back = this.order === key && !this.back; this.order = key; this.render(); },
       }, `${text}${this.order === key ? (this.back ? " ↓" : " ↑") : ""}`);
-    this.heads.replaceChildren(head("name", "Nome"), head("size", "Dimensione"), head("mtime", "Modificato"));
-    const fmt = new Intl.DateTimeFormat("it", { day: "2-digit", month: "short", year: "2-digit", hour: "2-digit", minute: "2-digit" });
+    this.heads.replaceChildren(head("name", tr("Nome")), head("size", tr("Dimensione")), head("mtime", tr("Modificato")));
+    const fmt = new Intl.DateTimeFormat(locale, { day: "2-digit", month: "short", year: "2-digit", hour: "2-digit", minute: "2-digit" });
     this.list.replaceChildren(
       ...this.shown.map((e, i) => {
         const row = h("div", { className: "row", role: "option", title: e.perms ? `${e.path}\n${e.perms}` : e.path },
@@ -136,7 +137,7 @@ class Side {
         return row;
       }),
     );
-    if (!this.shown.length) this.list.append(h("p", { className: "empty" }, q ? "Nessun file corrisponde al filtro." : "Cartella vuota."));
+    if (!this.shown.length) this.list.append(h("p", { className: "empty" }, q ? tr("Nessun file corrisponde al filtro.") : tr("Cartella vuota.")));
     this.paint();
   }
 
@@ -144,7 +145,7 @@ class Side {
     this.shown.forEach((e, i) => this.list.children[i]?.setAttribute("aria-selected", String(this.selected.has(e.path))));
     const p = this.picked;
     const size = p.reduce((n, e) => n + (e.isDir ? 0 : e.size), 0);
-    this.foot.textContent = p.length ? `${p.length} selezionati, ${bytes(size)}` : `${this.shown.length} elementi`;
+    this.foot.textContent = p.length ? tr`${p.length} selezionati, ${bytes(size)}` : tr`${this.shown.length} elementi`;
     this.more.disabled = !p.length;
     this.onSelect();
   }
@@ -214,10 +215,10 @@ class Side {
 function commander(tab: Tab): View {
   let running = 0;
   let disposed = false;
-  const local = new Side("Questo computer", (path) => invoke<Listing>("local_list", { path }));
-  const again = h("button", { type: "button", hidden: true, onclick: () => void connect(true) }, "Riconnetti");
-  const more = iconButton("plus", "Nuovo", (e) => menu(e, [["Nuova cartella…", mkdir], ["Nuovo file…", mkfile]]));
-  const find = iconButton("search", "Cerca nelle sottocartelle", () => void search().catch(fail));
+  const local = new Side(tr("Questo computer"), (path) => invoke<Listing>("local_list", { path }));
+  const again = h("button", { type: "button", hidden: true, onclick: () => void connect(true) }, tr("Riconnetti"));
+  const more = iconButton("plus", tr("Nuovo"), (e) => menu(e, [[tr("Nuova cartella…"), mkdir], [tr("Nuovo file…"), mkfile]]));
+  const find = iconButton("search", tr("Cerca nelle sottocartelle"), () => void search().catch(fail));
   const remote = new Side("Server", async (path) => {
     const r = await invoke<Listing>("sftp_list", { connId: tab.connId, path });
     return { ...r, parent: remoteParent(r.path) };
@@ -225,9 +226,9 @@ function commander(tab: Tab): View {
   local.other = remote;
   remote.other = local;
   const status = h("p", { className: "center-note", role: "status" });
-  const send = h("button", { type: "button", className: "primary" }, "Carica →");
-  const both = h("button", { type: "button", onclick: () => syncDialog(tab.connId, address(tab.session!), local.path, remote.path, tab.session?.env === "prod", (up) => void (up ? remote : local).load()) }, "Sincronizza…");
-  const get = h("button", { type: "button", className: "primary" }, "← Scarica");
+  const send = h("button", { type: "button", className: "primary" }, tr("Carica →"));
+  const both = h("button", { type: "button", onclick: () => syncDialog(tab.connId, address(tab.session!), local.path, remote.path, tab.session?.env === "prod", (up) => void (up ? remote : local).load()) }, tr("Sincronizza…"));
+  const get = h("button", { type: "button", className: "primary" }, tr("← Scarica"));
   const buttons = () => {
     both.disabled = !tab.connected || !local.path || !remote.path;
     send.disabled = !local.picked.length || !tab.connected || !remote.path;
@@ -250,7 +251,7 @@ function commander(tab: Tab): View {
   const put = (paths: string[], into?: string) => busy(async () => {
     if (!paths.length || !tab.connected) return;
     // Senza una cartella già letta il file finirebbe nella radice del server.
-    if (!remote.path) return fail("Attendi che la cartella del server sia caricata");
+    if (!remote.path) return fail(tr("Attendi che la cartella del server sia caricata"));
     const dest = into || remote.path;
     const there = dest === remote.path ? remote.all : (await invoke<Listing>("sftp_list", { connId: tab.connId, path: dest })).entries;
     await uploadTo(tab.connId, paths, dest, there.map((e) => e.name));
@@ -267,9 +268,9 @@ function commander(tab: Tab): View {
   });
 
   async function name(title: string, value = "") {
-    const r = await dialog({ title, fields: [{ name: "n", label: "Nome", value, required: true }] });
+    const r = await dialog({ title, fields: [{ name: "n", label: tr("Nome"), value, required: true }] });
     const n = r?.n.trim();
-    if (n && (n.includes("/") || n === "." || n === "..")) return fail("Il nome non può contenere /"), null;
+    if (n && (n.includes("/") || n === "." || n === "..")) return fail(tr("Il nome non può contenere /")), null;
     return n || null;
   }
   async function act(cmd: string, args: object) {
@@ -278,39 +279,39 @@ function commander(tab: Tab): View {
   }
   async function search() {
     const dir = remote.path;
-    const r = await dialog({ title: "Cerca nelle sottocartelle", message: dir, ok: "Cerca", fields: [{ name: "q", label: "Parte del nome", required: true }] });
+    const r = await dialog({ title: tr("Cerca nelle sottocartelle"), message: dir, ok: tr("Cerca"), fields: [{ name: "q", label: tr("Parte del nome"), required: true }] });
     if (!r) return;
-    toast("Ricerca in corso…");
+    toast(tr("Ricerca in corso…"));
     const found = await invoke<string[]>("server_find", { connId: tab.connId, path: dir, text: r.q });
-    if (!found.length) return toast(`Nessun file contiene "${r.q}" nel nome`);
+    if (!found.length) return toast(tr`Nessun file contiene "${r.q}" nel nome`);
     openPalette(
       found.map((p) => ({ title: p.slice(dir === "/" ? 1 : dir.length + 1) || p, run: () => remote.load(remoteParent(p) ?? "/") })),
-      undefined, `${found.length === 1 ? "1 risultato" : `${found.length === 500 ? "Primi 500" : found.length} risultati`}. Scrivi per filtrare, Invio per aprire la cartella`);
+      undefined, tr`${found.length === 1 ? tr("1 risultato") : tr`${found.length === 500 ? tr("Primi 500") : found.length} risultati`}. Scrivi per filtrare, Invio per aprire la cartella`);
   }
   async function mkdir() {
     const dir = remote.path;
     if (!dir) return;
-    const n = await name("Nuova cartella");
+    const n = await name(tr("Nuova cartella"));
     if (n) await act("sftp_mkdir", { path: remoteJoin(dir, n) });
   }
   async function mkfile() {
     const dir = remote.path;
     if (!dir) return;
     const taken = new Set(remote.all.map((e) => e.name));
-    const n = await name("Nuovo file");
+    const n = await name(tr("Nuovo file"));
     if (!n) return;
-    if (taken.has(n)) return fail(`${n} esiste già`);
+    if (taken.has(n)) return fail(tr`${n} esiste già`);
     await act("sftp_write_text", { path: remoteJoin(dir, n), text: "" });
   }
   async function rename(e: Entry) {
-    const n = await name("Rinomina", e.name);
+    const n = await name(tr("Rinomina"), e.name);
     if (n && n !== e.name) await act("sftp_rename", { from: e.path, to: remoteJoin(remoteParent(e.path) ?? "/", n) });
   }
   async function remove(items: Entry[]) {
-    const what = items.length === 1 ? items[0].name : `${items.length} elementi`;
-    const dirs = items.some((e) => e.isDir && !e.isLink) ? " Le cartelle vengono eliminate con tutto il contenuto." : "";
-    const prod = tab.session?.env === "prod" ? "\n\nAttenzione: questo server è in produzione." : "";
-    if (!(await confirm(`Eliminare ${what}?`, `L'eliminazione dal server è definitiva.${dirs}${prod}`, "Elimina"))) return;
+    const what = items.length === 1 ? items[0].name : tr`${items.length} elementi`;
+    const dirs = items.some((e) => e.isDir && !e.isLink) ? tr(" Le cartelle vengono eliminate con tutto il contenuto.") : "";
+    const prod = tab.session?.env === "prod" ? tr("\n\nAttenzione: questo server è in produzione.") : "";
+    if (!(await confirm(tr`Eliminare ${what}?`, tr`L'eliminazione dal server è definitiva.${dirs}${prod}`, tr("Elimina")))) return;
     for (const e of items) {
       try {
         await invoke("sftp_delete", { connId: tab.connId, path: e.path });
@@ -325,20 +326,20 @@ function commander(tab: Tab): View {
   // Un doppio clic non carica: sarebbe troppo facile farlo per sbaglio.
   local.onSend = (dest) => void put(local.picked.map((e) => e.path), dest);
   remote.connId = () => tab.connId;
-  local.onMenu = (p) => [["Carica sul server", () => put(p.map((e) => e.path))]];
+  local.onMenu = (p) => [[tr("Carica sul server"), () => put(p.map((e) => e.path))]];
   local.onSelect = remote.onSelect = buttons;
   remote.onOpen = (e) => void edit(tab.connId, e.path, () => void remote.load()).catch(fail);
   remote.onSend = (dest) => void fetchAll(dest);
   remote.onMenu = (p) => [
-    ["Scarica su questo computer", () => fetchAll()],
+    [tr("Scarica su questo computer"), () => fetchAll()],
     ...(p.length === 1
       ? ([
-          ...(p[0].isDir ? [] : [["Modifica", () => remote.onOpen(p[0])], ["Modifica con il tuo editor", () => busy(() => editOutside(tab.connId, p[0].path, () => void remote.load()))]] as MenuItem[]),
-          ["Rinomina…", () => rename(p[0])],
+          ...(p[0].isDir ? [] : [[tr("Modifica"), () => remote.onOpen(p[0])], [tr("Modifica con il tuo editor"), () => busy(() => editOutside(tab.connId, p[0].path, () => void remote.load()))]] as MenuItem[]),
+          [tr("Rinomina…"), () => rename(p[0])],
         ] as MenuItem[])
       : []),
     null,
-    ["Elimina…", () => remove(p)],
+    [tr("Elimina…"), () => remove(p)],
   ];
   remote.onKey = (key, p) => {
     if (key === "Delete" && p.length) void remove(p);
@@ -352,11 +353,11 @@ function commander(tab: Tab): View {
 
   async function connect(force = false) {
     again.hidden = true;
-    status.textContent = "Connessione in corso…";
+    status.textContent = tr("Connessione in corso…");
     try {
       await tab.connect(force);
       view.live = true;
-      status.textContent = `Connesso a ${address(tab.session!)}`;
+      status.textContent = tr`Connesso a ${address(tab.session!)}`;
       await remote.load(remote.path);
     } catch (e) {
       view.live = false;
@@ -383,12 +384,12 @@ function commander(tab: Tab): View {
       const here = local.destAt(x, y);
       // File del server usciti dalla finestra e poi rientrati.
       if (isOwnCopy(paths)) return void (here !== undefined && fetchAll(here));
-      if (here !== undefined) return toast("Per caricarli, rilascia i file sul pannello Server.");
+      if (here !== undefined) return toast(tr("Per caricarli, rilascia i file sul pannello Server."));
       void put(paths, remote.destAt(x, y));
     },
     lost: () => {
       view.live = false;
-      status.textContent = settings.reconnect ? "Connessione interrotta. Riconnessione…" : "Connessione interrotta.";
+      status.textContent = settings.reconnect ? tr("Connessione interrotta. Riconnessione…") : tr("Connessione interrotta.");
       tab.changed();
       if (settings.reconnect) setTimeout(() => { if (!disposed && !view.live) void connect(true); }, 2000);
     },

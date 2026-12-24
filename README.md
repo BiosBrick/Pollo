@@ -27,8 +27,8 @@ PolloSsh brings together what usually takes several programs: an SSH terminal, a
 </tr>
 </table>
 
-> [!IMPORTANT]
-> The app's interface is currently available in Italian only.
+> [!TIP]
+> The interface is available in English and Italian. It follows your system language, and you can change it in Settings.
 
 ## Features
 
@@ -36,11 +36,11 @@ PolloSsh brings together what usually takes several programs: an SSH terminal, a
 
 Folders, tags, favorites and notes. Production servers stand out with a red edge.
 
-<img src="docs/inizio.png" width="100%" alt="Home screen: connections grouped by folder, with favorites, tags and environment">
+<img src="docs/en/home.png" width="100%" alt="Home screen: connections grouped by folder, with favorites, tags and environment">
 
 ### Terminal
 
-<img src="docs/terminale.png" width="100%" alt="Two split terminals with the server's file panel on the left">
+<img src="docs/en/terminal.png" width="100%" alt="Two split terminals with the server's file panel on the left">
 
 - Tabs and split panes, over SSH or local. Panes in a tab share one connection, so you sign in once.
 - Automatic reconnection when the line drops, and your previous tabs can be reopened.
@@ -50,7 +50,7 @@ Folders, tags, favorites and notes. Production servers stand out with a red edge
 
 ### Files
 
-<img src="docs/file.png" width="100%" alt="Two-pane file manager: a file is being dragged onto a server folder">
+<img src="docs/en/files.png" width="100%" alt="Two-pane file manager: a file is being dragged onto a server folder">
 
 - Two panes, your computer and the server, plus a quick panel next to the terminal.
 - Drag and drop to and from Finder or File Explorer, including onto a subfolder.
@@ -60,7 +60,7 @@ Folders, tags, favorites and notes. Production servers stand out with a red edge
 
 ### Server
 
-<img src="docs/server.png" width="100%" alt="Server dashboard: CPU, memory, load, network and disks">
+<img src="docs/en/server.png" width="100%" alt="Server dashboard: CPU, memory, load, network and disks">
 
 - Dashboard for Linux servers: CPU, memory, network, disks, processes and the folders using the most space.
 - systemd services and Docker containers, with logs and restart.
@@ -101,7 +101,7 @@ CI builds the macOS package only for `v*` tags or when started manually.
 
 ## Getting started
 
-1. Press **Nuova con guida** (new, guided) and answer the questions. In a hurry? Type `user@host` in the search box.
+1. Press **New, guided** and answer the questions. In a hurry? Type `user@host` in the search box.
 2. On first sign-in, compare the server's fingerprint with the one you know, then confirm.
 3. Press ⌘K, or Ctrl+Shift+K, to find every action, session and recipe.
 
@@ -167,6 +167,7 @@ npm run tauri dev
 | `npm run tauri build` | Builds the packages for your system |
 | `npm run build` | Checks types and builds the interface |
 | `cargo test` (in `src-tauri`) | Runs the tests; on macOS and Linux it uses a real temporary `sshd` |
+| `npm run testi` | Checks that every text is translated |
 | `npm run licenze` | Checks licenses and updates the list |
 
 ```text
@@ -185,7 +186,7 @@ src-tauri/tests/   Tests against a real SSH server
 
 1. For a large change, open an [issue](https://github.com/BiosBrick/Pollo/issues) first and describe the problem.
 2. Read [LEGALE.md](LEGALE.md) (in Italian): no code, icons or text taken from other clients.
-3. Before opening a pull request, run `npm run build` and `cargo test`. If you change dependencies, run `npm run licenze` too.
+3. Before opening a pull request, run `npm run build`, `npm run testi` and `cargo test`. If you change dependencies, run `npm run licenze` too.
 
 ## License
 

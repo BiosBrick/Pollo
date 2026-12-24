@@ -6,6 +6,7 @@ import { dragEntries, folderAt, isOwnCopy, mark } from "./drag";
 import { active, type Tab } from "./terminal";
 import { settings } from "./settings";
 import { confirm, dialog, fail, h, icon, iconButton, menu, toast } from "./ui";
+import { engine, locale, tr } from "./i18n";
 
 const join = (d: string, n: string) => (d.endsWith("/") ? d + n : `${d}/${n}`);
 const parent = (p: string) => p.replace(/\/[^/]*\/?$/, "") || "/";
@@ -18,21 +19,21 @@ let selected = new Set<string>();
 let anchor = 0;
 let request = 0;
 const root = h("div", { className: "files" });
-const pathInput = h("input", { className: "path", spellcheck: false, "aria-label": "Percorso remoto" });
+const pathInput = h("input", { className: "path", spellcheck: false, "aria-label": tr("Percorso remoto") });
 const list = h("div", { className: "list", tabIndex: 0, role: "listbox", "aria-multiselectable": "true" });
 const bar = h(
   "div",
   { className: "bar" },
-  iconButton("up", "Cartella superiore", () => shown && load(parent(shown.tab.path))),
+  iconButton("up", tr("Cartella superiore"), () => shown && load(parent(shown.tab.path))),
   pathInput,
-  iconButton("refresh", "Aggiorna", () => load()),
-  iconButton("upload", "Carica file", (e) =>
+  iconButton("refresh", tr("Aggiorna"), () => load()),
+  iconButton("upload", tr("Carica file"), (e) =>
     menu(e, [
-      ["Carica file…", () => pickUpload(false)],
-      ["Carica cartella…", () => pickUpload(true)],
+      [tr("Carica file…"), () => pickUpload(false)],
+      [tr("Carica cartella…"), () => pickUpload(true)],
       null,
-      ["Nuova cartella…", mkdir],
-      ["Nuovo file…", mkfile],
+      [tr("Nuova cartella…"), mkdir],
+      [tr("Nuovo file…"), mkfile],
     ]),
   ),
 );
@@ -43,11 +44,11 @@ export function filesView(): HTMLElement {
   const t = active;
   if (!t || !isSsh(t.session)) {
     shown = null;
-    return h("p", { className: "empty" }, "Apri una sessione SSH per vedere i suoi file.");
+    return h("p", { className: "empty" }, tr("Apri una sessione SSH per vedere i suoi file."));
   }
   if (!t.connected) {
     shown = null;
-    return h("p", { className: "empty" }, "In attesa della connessione…");
+    return h("p", { className: "empty" }, tr("In attesa della connessione…"));
   }
   if (shown?.tab !== t || shown.connId !== t.connId) {
     shown = { tab: t, connId: t.connId };
@@ -81,7 +82,7 @@ async function load(path?: string) {
 }
 
 function render() {
-  const fmt = new Intl.DateTimeFormat("it", { day: "2-digit", month: "short", year: "2-digit" });
+  const fmt = new Intl.DateTimeFormat(locale, { day: "2-digit", month: "short", year: "2-digit" });
   list.replaceChildren(
     ...entries.map((e, i) => {
       const row = h(
@@ -111,7 +112,7 @@ function render() {
       return row;
     }),
   );
-  if (!entries.length) list.append(h("p", { className: "empty" }, "Cartella vuota. Trascina qui i file da caricare."));
+  if (!entries.length) list.append(h("p", { className: "empty" }, tr("Cartella vuota. Trascina qui i file da caricare.")));
   paint();
 }
 
@@ -157,20 +158,20 @@ function context(ev: MouseEvent) {
   const picked = entries.filter((e) => selected.has(e.path));
   const one = picked.length === 1 ? picked[0] : null;
   menu(ev, [
-    ...(one ? [[one.isDir ? "Apri" : "Modifica", () => openEntry(one)] as [string, () => void]] : []),
-    ...(one && !one.isDir && shown ? [["Modifica con il tuo editor", () => editOutside(shown!.connId, one.path, load)] as [string, () => void]] : []),
-    ["Scarica…", () => download(picked.map((e) => e.path))],
+    ...(one ? [[one.isDir ? tr("Apri") : tr("Modifica"), () => openEntry(one)] as [string, () => void]] : []),
+    ...(one && !one.isDir && shown ? [[tr("Modifica con il tuo editor"), () => editOutside(shown!.connId, one.path, load)] as [string, () => void]] : []),
+    [tr("Scarica…"), () => download(picked.map((e) => e.path))],
     ...(one
       ? ([
           null,
-          ["Copia percorso", () => writeText(one.path)],
-          ["Inserisci nel terminale", () => insert(quote(one.path))],
-          ["Rinomina…", () => rename(one)],
-          ["Permessi…", () => chmod(one)],
+          [tr("Copia percorso"), () => writeText(one.path)],
+          [tr("Inserisci nel terminale"), () => insert(quote(one.path))],
+          [tr("Rinomina…"), () => rename(one)],
+          [tr("Permessi…"), () => chmod(one)],
         ] as [string, () => void][])
       : []),
     null,
-    ["Elimina…", () => remove(picked)],
+    [tr("Elimina…"), () => remove(picked)],
   ]);
 }
 
@@ -193,10 +194,10 @@ async function act(cmd: string, args: Record<string, unknown>) {
 }
 
 async function askName(title: string, value = "") {
-  const r = await dialog({ title, fields: [{ name: "n", label: "Nome", value, required: true }] });
+  const r = await dialog({ title, fields: [{ name: "n", label: tr("Nome"), value, required: true }] });
   const n = r?.n.trim();
   if (n && (n.includes("/") || n === "." || n === "..")) {
-    fail("Il nome non può contenere /");
+    fail(tr("Il nome non può contenere /"));
     return null;
   }
   return n || null;
@@ -204,39 +205,39 @@ async function askName(title: string, value = "") {
 
 async function mkdir() {
   const dir = shown?.tab.path;
-  const n = await askName("Nuova cartella");
+  const n = await askName(tr("Nuova cartella"));
   if (n && dir) await act("sftp_mkdir", { path: join(dir, n) });
 }
 
 async function mkfile() {
   const dir = shown?.tab.path;
-  const n = await askName("Nuovo file");
+  const n = await askName(tr("Nuovo file"));
   if (!n || !dir) return;
-  if (entries.some((e) => e.name === n)) return fail(`${n} esiste già`);
+  if (entries.some((e) => e.name === n)) return fail(tr`${n} esiste già`);
   await act("sftp_write_text", { path: join(dir, n), text: "" });
 }
 
 async function rename(e: Entry) {
-  const n = await askName("Rinomina", e.name);
+  const n = await askName(tr("Rinomina"), e.name);
   if (n && n !== e.name) await act("sftp_rename", { from: e.path, to: join(parent(e.path), n) });
 }
 
 async function chmod(e: Entry) {
   const r = await dialog({
-    title: "Permessi",
+    title: tr("Permessi"),
     message: e.path,
-    fields: [{ name: "m", label: "Valore ottale", value: (e.mode ?? 0o644).toString(8), required: true, hint: "Es. 644 per i file, 755 per cartelle ed eseguibili" }],
+    fields: [{ name: "m", label: tr("Valore ottale"), value: (e.mode ?? 0o644).toString(8), required: true, hint: tr("Es. 644 per i file, 755 per cartelle ed eseguibili") }],
   });
   if (!r) return;
-  if (!/^[0-7]{3,4}$/.test(r.m)) return fail("Servono 3 o 4 cifre da 0 a 7");
+  if (!/^[0-7]{3,4}$/.test(r.m)) return fail(tr("Servono 3 o 4 cifre da 0 a 7"));
   await act("sftp_chmod", { path: e.path, mode: parseInt(r.m, 8) });
 }
 
 async function remove(items: Entry[]) {
-  const what = items.length === 1 ? items[0].name : `${items.length} elementi`;
-  const dirs = items.some((e) => e.isDir && !e.isLink) ? " Le cartelle vengono eliminate con tutto il contenuto." : "";
+  const what = items.length === 1 ? items[0].name : tr`${items.length} elementi`;
+  const dirs = items.some((e) => e.isDir && !e.isLink) ? tr(" Le cartelle vengono eliminate con tutto il contenuto.") : "";
   const connId = shown?.connId;
-  if (!(await confirm(`Eliminare ${what}?`, `L'eliminazione dal server è definitiva.${dirs}`, "Elimina"))) return;
+  if (!(await confirm(tr`Eliminare ${what}?`, tr`L'eliminazione dal server è definitiva.${dirs}`, tr("Elimina")))) return;
   for (const e of items) {
     try {
       await invoke("sftp_delete", { connId, path: e.path });
@@ -255,14 +256,14 @@ export async function transfer(connId: string, upload: boolean, paths: string[],
   if (!paths.length) return false;
   let ok = false;
   const id = uid();
-  const name = paths.length === 1 ? baseName(paths[0]) : `${paths.length} elementi`;
+  const name = paths.length === 1 ? baseName(paths[0]) : tr`${paths.length} elementi`;
   const meter = h("progress", { max: 1 });
-  const info = h("small", {}, "Preparazione…");
+  const info = h("small", {}, tr("Preparazione…"));
   const row = h(
     "div",
     { className: "transfer" },
     h("span", { className: "name" }, `${upload ? "↑" : "↓"} ${name}`),
-    iconButton("close", "Annulla trasferimento", () => void invoke("transfer_cancel", { id })),
+    iconButton("close", tr("Annulla trasferimento"), () => void invoke("transfer_cancel", { id })),
     meter,
     info,
   );
@@ -272,13 +273,13 @@ export async function transfer(connId: string, upload: boolean, paths: string[],
   onProgress.onmessage = (p) => {
     meter.value = p.total ? p.done / p.total : 1;
     const speed = p.done / ((performance.now() - start) / 1000);
-    info.textContent = `${bytes(p.done)} di ${bytes(p.total)}, ${bytes(speed)}/s`;
+    info.textContent = tr`${bytes(p.done)} di ${bytes(p.total)}, ${bytes(speed)}/s`;
   };
   try {
     const p = await invoke<Progress>("sftp_transfer", { connId, id, upload, paths, dest, onProgress });
-    const skipped = p.skipped ? ` ${p.skipped} elementi saltati (link o file speciali).` : "";
+    const skipped = p.skipped ? tr` ${p.skipped} elementi saltati (link o file speciali).` : "";
     ok = true;
-    if (!quiet || skipped) toast(`${upload ? "Caricato" : "Scaricato"} in ${baseName(dest) || dest}: ${name}, ${bytes(p.done)}.${skipped}`);
+    if (!quiet || skipped) toast(tr`${upload ? tr("Caricato") : tr("Scaricato")} in ${baseName(dest) || dest}: ${name}, ${bytes(p.done)}.${skipped}`);
   } catch (e) {
     fail(e);
   } finally {
@@ -288,12 +289,12 @@ export async function transfer(connId: string, upload: boolean, paths: string[],
 }
 
 async function download(paths: string[]) {
-  const dest = await open({ directory: true, title: "Scarica in" });
+  const dest = await open({ directory: true, title: tr("Scarica in") });
   if (dest && shown) await transfer(shown.connId, false, paths, dest);
 }
 
 async function pickUpload(directory: boolean) {
-  const p = await open({ multiple: true, directory, title: "Carica sul server" });
+  const p = await open({ multiple: true, directory, title: tr("Carica sul server") });
   if (p) await upload(p);
 }
 
@@ -303,7 +304,7 @@ export async function upload(paths: string[], x = -1, y = -1) {
   if (isOwnCopy(paths)) return;
   if (!shown) return;
   const { tab, connId } = shown;
-  if (!tab.path) return fail("Attendi che la cartella del server sia caricata");
+  if (!tab.path) return fail(tr("Attendi che la cartella del server sia caricata"));
   const dest = folderAt(list, entries, x, y)?.folder?.path ?? tab.path;
   try {
     const there = dest === tab.path ? entries : (await invoke<{ entries: Entry[] }>("sftp_list", { connId, path: dest })).entries;
@@ -320,9 +321,9 @@ export async function uploadTo(connId: string, paths: string[], dest: string, ex
   const clash = paths.map(baseName).filter((n) => names.has(n));
   if (clash.length) {
     const ok = await confirm(
-      "Sostituire i file esistenti?",
-      `In ${dest} esistono già: ${clash.slice(0, 5).join(", ")}${clash.length > 5 ? "…" : ""}. I file con lo stesso nome verranno sovrascritti.`,
-      "Sostituisci",
+      tr("Sostituire i file esistenti?"),
+      tr`In ${dest} esistono già: ${clash.slice(0, 5).join(", ")}${clash.length > 5 ? "…" : ""}. I file con lo stesso nome verranno sovrascritti.`,
+      tr("Sostituisci"),
     );
     if (!ok) return;
   }
@@ -336,33 +337,33 @@ export const canDrop = () => !!shown && root.isConnected;
 /** Apre il file nell'editor dell'utente e ricarica sul server ogni salvataggio. */
 export async function editOutside(connId: string, path: string, onSaved: () => void) {
   const id = uid();
-  const info = h("small", {}, "Apertura…");
+  const info = h("small", {}, tr("Apertura…"));
   /** Chiuso dall'utente, non dalla connessione. */
   let mine = false;
-  const force = h("button", { type: "button", hidden: true }, "Sostituisci sul server");
+  const force = h("button", { type: "button", hidden: true }, tr("Sostituisci sul server"));
   force.onclick = () => {
     force.hidden = true;
     void invoke("edit_force", { id });
   };
   const row = h("div", { className: "transfer" },
     h("span", { className: "name", title: path }, `✎ ${baseName(path)}`),
-    iconButton("close", "Smetti di seguire il file", () => { mine = true; void invoke("transfer_cancel", { id }); }),
+    iconButton("close", tr("Smetti di seguire il file"), () => { mine = true; void invoke("transfer_cancel", { id }); }),
     info, force);
   document.getElementById("transfers")!.append(row);
   const onEvent = new Channel<{ state: "open" | "saved" | "conflict" | "error" | "closed"; detail: string }>();
   onEvent.onmessage = ({ state, detail }) => {
     force.hidden = state !== "conflict";
-    if (state === "open") info.textContent = "Ogni salvataggio va sul server";
+    if (state === "open") info.textContent = tr("Ogni salvataggio va sul server");
     else if (state === "saved") {
-      info.textContent = `Salvato sul server alle ${new Date().toLocaleTimeString("it")}`;
+      info.textContent = tr`Salvato sul server alle ${new Date().toLocaleTimeString(locale)}`;
       onSaved();
     } else if (state === "conflict") {
-      info.textContent = `${detail}. La tua versione non è stata inviata.`;
-      toast(`${baseName(path)}: ${detail}`, true);
+      info.textContent = tr`${engine(detail)}. La tua versione non è stata inviata.`;
+      toast(`${baseName(path)}: ${engine(detail)}`, true);
     } else if (detail) {
-      info.textContent = detail;
+      info.textContent = engine(detail);
       fail(detail);
-    } else if (!mine) fail(`${baseName(path)} non è più collegato al server: i prossimi salvataggi restano su questo computer.`);
+    } else if (!mine) fail(tr`${baseName(path)} non è più collegato al server: i prossimi salvataggi restano su questo computer.`);
   };
   try {
     await invoke("edit_external", { connId, id, path, editor: settings.editor, onEvent });
@@ -383,9 +384,9 @@ export async function edit(connId: string, path: string, onSaved: () => void) {
   const mixed = lf.includes("\r") || (crlf && lf.replace(/\n/g, "\r\n") !== text);
   let saved = lf;
   const area = h("textarea", { spellcheck: false, readOnly: mixed, value: lf, "aria-label": path });
-  const state = h("small", {}, mixed ? "Sola lettura: fine riga misti" : "");
-  const saveBtn = h("button", { type: "button", className: "primary", disabled: true }, "Salva");
-  const closeBtn = h("button", { type: "button" }, "Chiudi");
+  const state = h("small", {}, mixed ? tr("Sola lettura: fine riga misti") : "");
+  const saveBtn = h("button", { type: "button", className: "primary", disabled: true }, tr("Salva"));
+  const closeBtn = h("button", { type: "button" }, tr("Chiudi"));
   const dirty = () => area.value !== saved;
   const save = async () => {
     const now = area.value;
@@ -393,7 +394,7 @@ export async function edit(connId: string, path: string, onSaved: () => void) {
     try {
       await invoke("sftp_write_text", { connId, path, text: crlf ? now.replace(/\n/g, "\r\n") : now });
       saved = now;
-      state.textContent = "Salvato";
+      state.textContent = tr("Salvato");
       onSaved();
     } catch (e) {
       fail(e);
@@ -401,7 +402,7 @@ export async function edit(connId: string, path: string, onSaved: () => void) {
     saveBtn.disabled = !dirty();
   };
   const close = async () => {
-    if (dirty() && !(await confirm("Scartare le modifiche?", `${path} ha modifiche non salvate.`, "Scarta"))) return;
+    if (dirty() && !(await confirm(tr("Scartare le modifiche?"), tr`${path} ha modifiche non salvate.`, tr("Scarta")))) return;
     d.close();
   };
   const d = h(
@@ -412,7 +413,7 @@ export async function edit(connId: string, path: string, onSaved: () => void) {
   );
   area.oninput = () => {
     saveBtn.disabled = !dirty();
-    state.textContent = dirty() ? "Modificato" : "";
+    state.textContent = dirty() ? tr("Modificato") : "";
   };
   d.onkeydown = (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key === "s") {

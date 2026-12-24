@@ -944,30 +944,44 @@ fn parse_stats(out: &str) -> Option<Stats> {
 
 /// Menu macOS senza "Chiudi finestra", così ⌘W chiude il pannello.
 #[cfg(target_os = "macos")]
-fn mac_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+fn mac_menu(app: &AppHandle, english: bool) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
+    let t = |it: &'static str, en: &'static str| if english { en } else { it };
     // L'uscita di sistema salterebbe la conferma: questa chiude la finestra.
-    let quit = MenuItemBuilder::with_id("quit", "Esci da PolloSsh").accelerator("Cmd+Q").build(app)?;
+    let quit = MenuItemBuilder::with_id("quit", t("Esci da PolloSsh", "Quit PolloSsh")).accelerator("Cmd+Q").build(app)?;
     let main = SubmenuBuilder::new(app, "PolloSsh")
-        .about(None)
+        .about_with_text(t("Informazioni su PolloSsh", "About PolloSsh"), None)
         .separator()
-        .hide()
-        .hide_others()
-        .show_all()
+        .hide_with_text(t("Nascondi PolloSsh", "Hide PolloSsh"))
+        .hide_others_with_text(t("Nascondi altre", "Hide Others"))
+        .show_all_with_text(t("Mostra tutte", "Show All"))
         .separator()
         .item(&quit)
         .build()?;
-    let edit = SubmenuBuilder::new(app, "Modifica")
-        .undo()
-        .redo()
+    let edit = SubmenuBuilder::new(app, t("Modifica", "Edit"))
+        .undo_with_text(t("Annulla", "Undo"))
+        .redo_with_text(t("Ripristina", "Redo"))
         .separator()
-        .cut()
-        .copy()
-        .paste()
-        .select_all()
+        .cut_with_text(t("Taglia", "Cut"))
+        .copy_with_text(t("Copia", "Copy"))
+        .paste_with_text(t("Incolla", "Paste"))
+        .select_all_with_text(t("Seleziona tutto", "Select All"))
         .build()?;
-    let window = SubmenuBuilder::new(app, "Finestra").minimize().fullscreen().build()?;
+    let window = SubmenuBuilder::new(app, t("Finestra", "Window"))
+        .minimize_with_text(t("Contrai", "Minimize"))
+        .fullscreen_with_text(t("Schermo intero", "Full Screen"))
+        .build()?;
     MenuBuilder::new(app).items(&[&main, &edit, &window]).build()
+}
+
+/// Allinea alla lingua dell'interfaccia il menu di macOS; altrove non c'è.
+#[tauri::command]
+fn set_language(app: AppHandle, english: bool) -> Res<()> {
+    #[cfg(target_os = "macos")]
+    app.set_menu(mac_menu(&app, english).map_err(err)?).map_err(err)?;
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, english);
+    Ok(())
 }
 
 pub fn run() {
@@ -976,7 +990,7 @@ pub fn run() {
     }
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
-    let builder = builder.menu(mac_menu).on_menu_event(|app, e| {
+    let builder = builder.menu(|app| mac_menu(app, false)).on_menu_event(|app, e| {
         if e.id() == "quit" {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.close();
@@ -999,7 +1013,7 @@ pub fn run() {
             keys_list, key_generate, key_install, fleet_run, fleet_cancel,
             sessions_update, probe, local_list, server_read, server_act, open_local,
             sync_plan, sync_run, edit_external, edit_force, server_usage, server_find, open_link,
-            drag_dir, drag_out, data_load, data_save, sessions_export, sessions_import, licenses
+            set_language, drag_dir, drag_out, data_load, data_save, sessions_export, sessions_import, licenses
         ])
         .run(tauri::generate_context!())
         .expect("avvio di PolloSsh non riuscito");

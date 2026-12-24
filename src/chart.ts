@@ -1,5 +1,6 @@
 // Grafico a linea per una percentuale nel tempo, con lettura al passaggio del mouse.
 import { h } from "./ui";
+import { locale, tr } from "./i18n";
 
 const NS = "http://www.w3.org/2000/svg";
 const W = 300;
@@ -48,7 +49,7 @@ export class PercentChart {
     this.line.setAttribute("d", d);
     this.area.setAttribute("d", `${d}L${W} ${H}L${this.x(0).toFixed(1)} ${H}Z`);
     const peak = Math.max(...this.points.map((p) => p.v));
-    this.root.setAttribute("aria-label", `${this.title}: ora ${Math.round(v)}%, massimo ${Math.round(peak)}%`);
+    this.root.setAttribute("aria-label", tr`${this.title}: ora ${Math.round(v)}%, massimo ${Math.round(peak)}%`);
   }
 
   private hover(at: number, width: number) {
@@ -60,7 +61,7 @@ export class PercentChart {
     this.cross.setAttribute("x1", String(x));
     this.cross.setAttribute("x2", String(x));
     this.cross.setAttribute("visibility", "visible");
-    this.tip.textContent = `${Math.round(p.v)}% alle ${new Date(p.t).toLocaleTimeString("it")}`;
+    this.tip.textContent = tr`${Math.round(p.v)}% alle ${new Date(p.t).toLocaleTimeString(locale)}`;
     this.tip.hidden = false;
     const px = (x / W) * width;
     this.tip.style.left = `${Math.min(width - this.tip.offsetWidth, Math.max(0, px - this.tip.offsetWidth / 2))}px`;

@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Entry } from "./api";
 import { transfer } from "./files";
 import { fail, h, toast } from "./ui";
+import { tr } from "./i18n";
 
 /** Punto di rilascio dentro un elenco: una sua cartella, oppure l'elenco intero (`null`). */
 export function folderAt(list: HTMLElement, entries: Entry[], x: number, y: number): { folder: Entry | null } | null {
@@ -73,7 +74,7 @@ export function dragEntries(start: PointerEvent, src: Source) {
   let held = true;
   let outside = false;
   let asked = false;
-  const name = () => (items.length === 1 ? items[0].name : `${items.length} elementi`);
+  const name = () => (items.length === 1 ? items[0].name : tr`${items.length} elementi`);
 
   const stop = () => {
     held = false;
@@ -87,11 +88,11 @@ export function dragEntries(start: PointerEvent, src: Source) {
   const leave = async () => {
     if (asked) return;
     asked = true;
-    if (src.connId) ghost!.textContent = `${name()}: preparazione, tieni premuto…`;
+    if (src.connId) ghost!.textContent = tr`${name()}: preparazione, tieni premuto…`;
     const paths = await prepare(src.connId, items);
     if (!paths) return stop();
     if (!held) {
-      if (outside) toast(`${name()}: copia pronta. Trascina di nuovo fuori dalla finestra per consegnarla.`);
+      if (outside) toast(tr`${name()}: copia pronta. Trascina di nuovo fuori dalla finestra per consegnarla.`);
       return;
     }
     ghost!.textContent = name();

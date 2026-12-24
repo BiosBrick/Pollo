@@ -11,6 +11,7 @@ import "@xterm/xterm/css/xterm.css";
 import { explain, isMac, isSsh, label, protocol, uid, write, type Session } from "./api";
 import { isLight, saveSettings, settings, systemLight, terminalFont, terminalTheme } from "./settings";
 import { confirm, dialog, drag, fail, h, iconButton, menu, toast } from "./ui";
+import { engine, tr } from "./i18n";
 
 /** Contenuto di una scheda che non è un terminale. */
 export interface View {
@@ -52,7 +53,7 @@ export async function setBroadcast(b: typeof broadcast) {
     const all = (b === "all" ? tabs : active ? [active] : []).filter((t) => t.session?.env === "prod" && t.panes.some((p) => p.live) && !known.has(t));
     if (all.length) {
       const names = all.map((t) => t.title).join(", ");
-      if (!(await confirm("Scrivere anche in produzione?", `Ogni tasto arriverà anche a: ${names}.`, "Attiva"))) return;
+      if (!(await confirm(tr("Scrivere anche in produzione?"), tr`Ogni tasto arriverà anche a: ${names}.`, tr("Attiva")))) return;
     }
   }
   broadcast = b;
@@ -121,7 +122,7 @@ export class Pane {
     this.term.loadAddon(new WebLinksAddon((e, url) => {
       // Un clic semplice deve restare libero per selezionare il testo.
       if (isMac ? e.metaKey : e.ctrlKey) void this.follow(url).catch(fail);
-      else toast(`${isMac ? "⌘" : "Ctrl"}+clic per aprire il link`);
+      else toast(tr`${isMac ? "⌘" : "Ctrl"}+clic per aprire il link`);
     }));
     this.el.style.background = terminalTheme().background!;
     this.el.addEventListener("mouseup", () => {
@@ -140,17 +141,17 @@ export class Pane {
     });
     this.el.addEventListener("contextmenu", (e) =>
       menu(e, [
-        ["Copia", () => this.copy()],
-        ["Incolla", () => this.paste()],
-        ["Cerca…", () => this.find()],
+        [tr("Copia"), () => this.copy()],
+        [tr("Incolla"), () => this.paste()],
+        [tr("Cerca…"), () => this.find()],
         null,
-        ["Dividi a destra", () => tab.split(this, "row")],
-        ["Dividi in basso", () => tab.split(this, "column")],
+        [tr("Dividi a destra"), () => tab.split(this, "row")],
+        [tr("Dividi in basso"), () => tab.split(this, "column")],
         null,
-        [this.watching ? "Non avvisare più" : "Avvisami quando si ferma", () => { this.watching = !this.watching; }],
-        [this.recording ? "Ferma registrazione" : "Registra…", () => this.record()],
-        ["Pulisci", () => this.term.clear()],
-        ["Chiudi pannello", () => tab.closePane(this)],
+        [this.watching ? tr("Non avvisare più") : tr("Avvisami quando si ferma"), () => { this.watching = !this.watching; }],
+        [this.recording ? tr("Ferma registrazione") : tr("Registra…"), () => this.record()],
+        [tr("Pulisci"), () => this.term.clear()],
+        [tr("Chiudi pannello"), () => tab.closePane(this)],
       ]),
     );
     // In produzione un incolla di più righe va confermato: partirebbe subito.
@@ -173,7 +174,7 @@ export class Pane {
       const id = `link:${port}`;
       if (!this.tab.runningTunnels.has(id)) {
         await this.tab.startTunnel({ id, kind: "local", listenPort: 0, targetHost: "localhost", targetPort: port });
-        toast(`Porta ${port} del server collegata a questo computer`);
+        toast(tr`Porta ${port} del server collegata a questo computer`);
       }
       url.hostname = "localhost";
       url.port = String(this.tab.runningTunnels.get(id));
@@ -189,7 +190,7 @@ export class Pane {
   private async pasteText(text: string) {
     if (this.risky(text)) {
       const shown = text.length > 600 ? `${text.slice(0, 600)}…` : text;
-      if (!(await confirm("Incollare più righe in produzione?", shown, "Incolla"))) return;
+      if (!(await confirm(tr("Incollare più righe in produzione?"), shown, tr("Incolla")))) return;
     }
     this.term.paste(text);
     this.term.focus();
@@ -222,7 +223,7 @@ export class Pane {
       clearTimeout(this.retry);
       this.retry = this.tries = 0;
       if (d === "\r") void this.open();
-      else if (waiting) this.say("Riconnessione automatica fermata. Premi Invio per riprovare.");
+      else if (waiting) this.say(tr("Riconnessione automatica fermata. Premi Invio per riprovare."));
     }
   }
 
@@ -248,11 +249,11 @@ export class Pane {
       this.recording = false;
       this.changed();
       await invoke("record_stop", { id: this.id });
-      return toast("Registrazione salvata");
+      return toast(tr("Registrazione salvata"));
     }
-    if (!this.live) return fail("Il terminale non è attivo");
+    if (!this.live) return fail(tr("Il terminale non è attivo"));
     const path = await save({
-      title: "Registra il terminale",
+      title: tr("Registra il terminale"),
       defaultPath: `${this.tab.title.replace(/[^\w.-]+/g, "-")}.cast`,
       filters: [{ name: "asciicast", extensions: ["cast"] }],
     });
@@ -273,14 +274,14 @@ export class Pane {
     this.quiet = window.setTimeout(() => {
       this.watching = false;
       if (this.disposed) return;
-      toast(`${this.tab.title}: nessun nuovo output da 5 secondi`);
+      toast(tr`${this.tab.title}: nessun nuovo output da 5 secondi`);
       void getCurrentWindow().requestUserAttention(UserAttentionType.Informational).catch(() => {});
     }, 5000);
   }
 
   find() {
     if (this.findBar) return this.findBar.querySelector("input")!.focus();
-    const input = h("input", { type: "search", placeholder: "Cerca nel terminale", spellcheck: false });
+    const input = h("input", { type: "search", placeholder: tr("Cerca nel terminale"), spellcheck: false });
     const close = () => {
       this.findBar?.remove();
       this.findBar = null;
@@ -294,7 +295,7 @@ export class Pane {
       else return;
       e.preventDefault();
     };
-    this.findBar = h("div", { className: "find" }, input, iconButton("close", "Chiudi ricerca", close));
+    this.findBar = h("div", { className: "find" }, input, iconButton("close", tr("Chiudi ricerca"), close));
     this.el.append(this.findBar);
     input.focus();
   }
@@ -307,7 +308,7 @@ export class Pane {
   private again(reason: string): boolean {
     if (!settings.reconnect || this.tries >= 8 || this.disposed) return false;
     const wait = Math.min(60, 2 ** ++this.tries);
-    this.say(`${reason}. Nuovo tentativo tra ${wait} secondi. Invio per provare subito, un altro tasto per fermare.`);
+    this.say(tr`${engine(reason)}. Nuovo tentativo tra ${wait} secondi. Invio per provare subito, un altro tasto per fermare.`);
     this.retry = window.setTimeout(() => {
       this.retry = 0;
       void this.open();
@@ -338,7 +339,7 @@ export class Pane {
         this.live = this.recording = false;
         void invoke("term_close", { id });
         if (m.exit === "Connessione interrotta" && this.again(m.exit)) return this.changed();
-        this.say(`${m.exit}. Premi Invio per riaprire.`);
+        this.say(tr`${engine(m.exit)}. Premi Invio per riaprire.`);
         this.changed();
       }
     };
@@ -370,7 +371,7 @@ export class Pane {
           // Ci si riconnette solo se la connessione è caduta: con altri pannelli
           // vivi l'errore è un altro (es. MaxSessions) e rifarla li chiuderebbe.
           if (this.disposed || !shared || !had || this.tab.panes.some((p) => p.live)) throw e;
-          this.say("Riconnessione…");
+          this.say(tr("Riconnessione…"));
           // Un altro pannello può averla già rifatta nel frattempo.
           await this.tab.connect(this.tab.connId === before);
           await start();
@@ -382,7 +383,7 @@ export class Pane {
       // La conferma dell'invio multiplo valeva per i terminali attivi allora.
       if (broadcast && this.tab.session?.env === "prod" && !this.tab.panes.some((p) => p.live)) {
         void setBroadcast(null);
-        toast(`Invio multiplo spento: ${this.tab.title} è in produzione.`);
+        toast(tr`Invio multiplo spento: ${this.tab.title} è in produzione.`);
       }
       this.live = !ended;
       this.tries = 0;
@@ -396,7 +397,7 @@ export class Pane {
     } catch (e) {
       // Durante una riconnessione automatica si insiste solo sui problemi di rete.
       const personal = /negat|annullat|chiave|known_hosts/i.test(String(e));
-      if (!this.disposed && !(this.tries && !personal && this.again(String(e)))) this.say(`\x1b[22;31m${explain(e)}\x1b[39;2m\nPremi Invio per riprovare.`);
+      if (!this.disposed && !(this.tries && !personal && this.again(String(e)))) this.say(`\x1b[22;31m${explain(e)}\x1b[39;2m\n${tr("Premi Invio per riprovare.")}`);
     } finally {
       this.opening = false;
       this.changed();
@@ -443,8 +444,8 @@ export class Tab {
   constructor(public session: Session | null, public name = "Locale", public extra = false) {}
 
   get title() {
-    if (!this.session) return this.name;
-    return this.extra ? `${this.name}: ${label(this.session)}` : label(this.session);
+    if (!this.session) return tr(this.name);
+    return this.extra ? `${tr(this.name)}: ${label(this.session)}` : label(this.session);
   }
 
   get live() {
@@ -473,7 +474,7 @@ export class Tab {
       await invoke("connect", { connId: this.connId, session: this.session });
       if (this.closed) {
         await invoke("disconnect", { connId: this.connId });
-        throw "Scheda chiusa";
+        throw tr("Scheda chiusa");
       }
       this.connected = true;
       if (isSsh(this.session) && !this.extra) for (const t of this.session.tunnels) await this.startTunnel(t).catch(fail);
@@ -636,9 +637,9 @@ export function closeTab(t: Tab) {
 export async function askClose(t: Tab) {
   if (t.extra ? t.view?.busy : t.live && (t.session || t.view)) {
     const r = await dialog({
-      title: `Chiudere ${t.title}?`,
-      message: "È ancora attiva: i programmi in esecuzione al suo interno potrebbero interrompersi.",
-      ok: "Chiudi",
+      title: tr`Chiudere ${t.title}?`,
+      message: tr("È ancora attiva: i programmi in esecuzione al suo interno potrebbero interrompersi."),
+      ok: tr("Chiudi"),
     });
     if (!r) return;
   }

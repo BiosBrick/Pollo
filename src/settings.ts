@@ -32,6 +32,7 @@ export const SCHEMES: Record<string, { name: string; theme: ITheme }> = {
 };
 
 const DEFAULTS = {
+  language: "system" as "system" | "it" | "en",
   fontSize: 13,
   fontFamily: "",
   theme: "dark" as "dark" | "light" | "system",

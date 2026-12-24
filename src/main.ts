@@ -23,13 +23,14 @@ import {
 } from "./terminal";
 import { dialog, drag, fail, h, icon, iconButton, menu, toast, type MenuItem } from "./ui";
 import { guide } from "./wizard";
+import { engine, lang, tr } from "./i18n";
 
 const $ = (id: string) => document.getElementById(id)!;
 const mod = isMac ? "⌘" : "Ctrl+Shift+";
 
 // ---- barra laterale ----
 
-const views = { sessions: ["Sessioni", sessionsView], files: ["File", filesView], tunnels: ["Tunnel", tunnelsView], recipes: ["Ricette", recipesView] } as const;
+const views = { sessions: [tr("Sessioni"), sessionsView], files: [tr("File"), filesView], tunnels: [tr("Tunnel"), tunnelsView], recipes: [tr("Ricette"), recipesView] } as const;
 type View = keyof typeof views;
 let view: View = "sessions";
 
@@ -76,11 +77,11 @@ async function copySsh(s: Session) {
   if (s.auth === "key" && s.keyPath) parts.push("-i", word(s.keyPath));
   if (s.port !== 22) parts.push("-p", String(s.port));
   await writeText([...parts, word(target(s, ""))].join(" "));
-  toast("Comando copiato");
+  toast(tr("Comando copiato"));
 }
 menuExtras.push((s) =>
   isSsh(s)
-    ? [["Gestisci i file", () => openFiles(s)], ["Cruscotto del server", () => openServer(s)], ["Copia comando ssh", () => copySsh(s)]]
+    ? [[tr("Gestisci i file"), () => openFiles(s)], [tr("Cruscotto del server"), () => openServer(s)], [tr("Copia comando ssh"), () => copySsh(s)]]
     : []);
 
 const split = (d: "row" | "column") => active?.current && active.split(active.current, d);
@@ -99,59 +100,59 @@ function palette() {
   const pane = active?.current;
   const here: Command[] = pane
     ? [
-        { title: "Dividi a destra", hint: key("D"), run: () => split("row") },
-        { title: "Dividi in basso", hint: key(isMac ? "⇧D" : "E"), run: () => split("column") },
-        { title: "Cerca nel terminale", hint: key("F"), run: () => pane.find() },
-        { title: pane.recording ? "Ferma registrazione" : "Registra il terminale", run: () => pane.record() },
-        { title: broadcast ? "Smetti di scrivere in più terminali" : "Scrivi in più terminali", run: () => setBroadcast(broadcast ? null : "tab") },
+        { title: tr("Dividi a destra"), hint: key("D"), run: () => split("row") },
+        { title: tr("Dividi in basso"), hint: key(isMac ? "⇧D" : "E"), run: () => split("column") },
+        { title: tr("Cerca nel terminale"), hint: key("F"), run: () => pane.find() },
+        { title: pane.recording ? tr("Ferma registrazione") : tr("Registra il terminale"), run: () => pane.record() },
+        { title: broadcast ? tr("Smetti di scrivere in più terminali") : tr("Scrivi in più terminali"), run: () => setBroadcast(broadcast ? null : "tab") },
       ]
     : [];
   openPalette(
     [
-      ...allSessions().map((s) => ({ title: label(s), hint: s.folder || "Connessione", run: () => openSession(s) })),
+      ...allSessions().map((s) => ({ title: label(s), hint: s.folder || tr("Connessione"), run: () => openSession(s) })),
       ...allSessions().filter(isSsh).flatMap((s) => [
-        { title: `File di ${label(s)}`, hint: "Gestore file", run: () => openFiles(s) },
-        { title: `Cruscotto di ${label(s)}`, hint: "Server", run: () => openServer(s) },
+        { title: tr`File di ${label(s)}`, hint: tr("Gestore file"), run: () => openFiles(s) },
+        { title: tr`Cruscotto di ${label(s)}`, hint: "Server", run: () => openServer(s) },
       ]),
-      ...tabs.filter((t) => t !== active).map((t) => ({ title: `Vai a ${t.title}`, hint: "Scheda", run: () => activate(t) })),
-      ...recipes.map((r) => ({ title: r.name, hint: "Ricetta", run: () => cook(r) })),
+      ...tabs.filter((t) => t !== active).map((t) => ({ title: tr`Vai a ${t.title}`, hint: tr("Scheda"), run: () => activate(t) })),
+      ...recipes.map((r) => ({ title: r.name, hint: tr("Ricetta"), run: () => cook(r) })),
       ...here,
-      { title: "Terminale locale", hint: key("T"), run: () => openTab(null) },
-      { title: "Le tue connessioni", hint: key("O"), run: () => goHome() },
-      { title: "Nuova connessione con guida", run: guide },
-      { title: "Nuova connessione, modulo completo", run: () => editSession() },
-      { title: "Nuova ricetta", run: () => editRecipe() },
-      { title: "Flotta: un comando su più server", run: () => openFleet() },
-      { title: "Chiavi SSH", run: openKeys },
-      { title: "Mostra i file del server", run: () => show("files") },
-      { title: "Mostra i tunnel", run: () => show("tunnels") },
-      { title: "Impostazioni", hint: key(isMac ? "," : "I"), run: editSettings },
-      { title: "Tema chiaro o scuro", run: toggleTheme },
-      { title: "Importa da ~/.ssh/config", run: importConfig },
-      { title: "Importa sessioni da file", run: importSessions },
-      { title: "Esporta sessioni su file", run: exportSessions },
-      { title: "Licenze di terze parti", run: openLicenses },
+      { title: tr("Terminale locale"), hint: key("T"), run: () => openTab(null) },
+      { title: tr("Le tue connessioni"), hint: key("O"), run: () => goHome() },
+      { title: tr("Nuova connessione con guida"), run: guide },
+      { title: tr("Nuova connessione, modulo completo"), run: () => editSession() },
+      { title: tr("Nuova ricetta"), run: () => editRecipe() },
+      { title: tr("Flotta: un comando su più server"), run: () => openFleet() },
+      { title: tr("Chiavi SSH"), run: openKeys },
+      { title: tr("Mostra i file del server"), run: () => show("files") },
+      { title: tr("Mostra i tunnel"), run: () => show("tunnels") },
+      { title: tr("Impostazioni"), hint: key(isMac ? "," : "I"), run: editSettings },
+      { title: tr("Tema chiaro o scuro"), run: toggleTheme },
+      { title: tr("Importa da ~/.ssh/config"), run: importConfig },
+      { title: tr("Importa sessioni da file"), run: importSessions },
+      { title: tr("Esporta sessioni su file"), run: exportSessions },
+      { title: tr("Licenze di terze parti"), run: openLicenses },
     ],
     (text) => {
       const s = parseTarget(text);
-      return s && { title: `Connetti a ${address(s)}`, run: () => openTab(s) };
+      return s && { title: tr`Connetti a ${address(s)}`, run: () => openTab(s) };
     },
   );
 }
 
-const castBtn = iconButton("cast", "Scrivi in più terminali", () => setBroadcast(broadcast ? null : "tab"));
-const homeBtn = iconButton("home", `Le tue connessioni (${mod}O)`, () => goHome(!homeOpen));
+const castBtn = iconButton("cast", tr("Scrivi in più terminali"), () => setBroadcast(broadcast ? null : "tab"));
+const homeBtn = iconButton("home", tr`Le tue connessioni (${mod}O)`, () => goHome(!homeOpen));
 $("tabbar").prepend(homeBtn);
 $("tools").append(
-  iconButton("search", `Palette comandi (${mod}K)`, palette),
-  iconButton("fleet", "Flotta: un comando su più server", () => openFleet()),
-  iconButton("key", "Chiavi SSH", openKeys),
-  iconButton("plus", `Nuovo terminale locale (${mod}T)`, () => openTab(null)),
-  iconButton("right", `Dividi a destra (${mod}D)`, () => split("row")),
-  iconButton("down", `Dividi in basso (${mod}${isMac ? "⇧D" : "E"})`, () => split("column")),
+  iconButton("search", tr`Palette comandi (${mod}K)`, palette),
+  iconButton("fleet", tr("Flotta: un comando su più server"), () => openFleet()),
+  iconButton("key", tr("Chiavi SSH"), openKeys),
+  iconButton("plus", tr`Nuovo terminale locale (${mod}T)`, () => openTab(null)),
+  iconButton("right", tr`Dividi a destra (${mod}D)`, () => split("row")),
+  iconButton("down", tr`Dividi in basso (${mod}${isMac ? "⇧D" : "E"})`, () => split("column")),
   castBtn,
-  iconButton("theme", "Tema chiaro o scuro", toggleTheme),
-  iconButton("gear", `Impostazioni (${isMac ? "⌘," : "Ctrl+Shift+I"})`, () => void editSettings()),
+  iconButton("theme", tr("Tema chiaro o scuro"), toggleTheme),
+  iconButton("gear", tr`Impostazioni (${isMac ? "⌘," : "Ctrl+Shift+I"})`, () => void editSettings()),
 );
 
 function tabButton(t: Tab) {
@@ -160,17 +161,17 @@ function tabButton(t: Tab) {
     { className: `tab ${t.state}${t.activity ? " activity" : ""}`, role: "tab", tabIndex: 0, "aria-selected": String(t === active && !homeOpen), title: t.title },
     h("i", {}),
     h("span", {}, t.title),
-    iconButton("close", `Chiudi ${t.title}`, (e) => { e.stopPropagation(); void askClose(t); }),
+    iconButton("close", tr`Chiudi ${t.title}`, (e) => { e.stopPropagation(); void askClose(t); }),
   );
   el.onclick = () => activate(t);
   el.onkeydown = (e) => { if (e.key === "Enter" && e.target === el) activate(t); };
   el.onauxclick = (e) => { if (e.button === 1) void askClose(t); };
   el.oncontextmenu = (e) =>
     menu(e, [
-      ...(t.session && !t.session.id && !t.extra ? [["Salva nel catalogo…", () => saveTab(t)] as MenuItem] : []),
+      ...(t.session && !t.session.id && !t.extra ? [[tr("Salva nel catalogo…"), () => saveTab(t)] as MenuItem] : []),
       ...(t.session ? menuExtras.flatMap((f) => f(t.session!)) : []),
-      ...(t.view && !t.session ? [] : [[t.extra ? "Apri terminale" : "Duplica", () => openTab(t.session)] as MenuItem]),
-      ["Chiudi", () => askClose(t)],
+      ...(t.view && !t.session ? [] : [[t.extra ? tr("Apri terminale") : tr("Duplica"), () => openTab(t.session)] as MenuItem]),
+      [tr("Chiudi"), () => askClose(t)],
     ]);
   return el;
 }
@@ -202,7 +203,7 @@ async function loadWorkspace() {
     return s ? [{ s, open: kind === "File" ? openFiles : kind === "Server" ? openServer : (x: Session) => openTab(x) }] : [];
   });
   reopen.hidden = !found.length;
-  reopen.textContent = found.length === 1 ? `Riapri ${label(found[0].s)}` : `Riapri le ${found.length} schede dell'ultima volta`;
+  reopen.textContent = found.length === 1 ? tr`Riapri ${label(found[0].s)}` : tr`Riapri le ${found.length} schede dell'ultima volta`;
   reopen.onclick = () => {
     reopen.hidden = true;
     found.forEach(({ s, open }) => open(s));
@@ -218,20 +219,20 @@ function renderStatus() {
   const out: (Node | string)[] = [];
   const t = homeOpen ? null : active;
   if (t) {
-    const text = { on: "Connesso", wait: "Connessione in corso…", off: "Non connesso" }[t.state];
+    const text = { on: tr("Connesso"), wait: tr("Connessione in corso…"), off: tr("Non connesso") }[t.state];
     out.push(h("span", { className: `state ${t.state}` }, t.session ? text : t.title));
     if (t.session) out.push(h("span", {}, address(t.session)));
     if (t.session?.env) out.push(h("span", { className: `env ${t.session.env}` }, ENVS[t.session.env]));
     if (t.session && !t.session.id && !t.extra && t.live) {
-      out.push(h("button", { type: "button", onclick: () => void saveTab(t).catch(fail) }, "Salva questa connessione"));
+      out.push(h("button", { type: "button", onclick: () => void saveTab(t).catch(fail) }, tr("Salva questa connessione")));
     }
-    if (t.current?.recording) out.push(h("span", { className: "rec" }, "Registrazione in corso"));
+    if (t.current?.recording) out.push(h("span", { className: "rec" }, tr("Registrazione in corso")));
     const s = t.state === "on" ? stats.get(t) : null;
     if (s) {
       out.push(
-        h("span", { title: `${s.cpus} CPU` }, `Carico ${s.load.toFixed(2)}`),
-        h("span", {}, `RAM ${bytes(s.memUsed)} di ${bytes(s.memTotal)}`),
-        h("span", {}, `Disco ${s.disk}`),
+        h("span", { title: `${s.cpus} CPU` }, tr`Carico ${s.load.toFixed(2)}`),
+        h("span", {}, tr`RAM ${bytes(s.memUsed)} di ${bytes(s.memTotal)}`),
+        h("span", {}, tr`Disco ${s.disk}`),
       );
     }
     if (t.current) out.push(h("span", { className: "end" }, `${t.current.term.cols}×${t.current.term.rows}`));
@@ -257,10 +258,10 @@ function render() {
     const n = targets().length;
     bar.replaceChildren(
       icon("cast"),
-      h("strong", {}, `Stai scrivendo in ${n} ${n === 1 ? "terminale" : "terminali"}`),
+      h("strong", {}, tr`Stai scrivendo in ${n} ${n === 1 ? tr("terminale") : tr("terminali")}`),
       h("button", { type: "button", onclick: () => setBroadcast(broadcast === "all" ? "tab" : "all") },
-        broadcast === "all" ? "Solo questa scheda" : "Tutte le schede"),
-      h("button", { type: "button", onclick: () => setBroadcast(null) }, "Interrompi"),
+        broadcast === "all" ? tr("Solo questa scheda") : tr("Tutte le schede")),
+      h("button", { type: "button", onclick: () => setBroadcast(null) }, tr("Interrompi")),
     );
   }
   renderStatus();
@@ -344,17 +345,17 @@ void listen<Prompt>("prompt", async ({ payload: { id, connId, ask } }) => {
   asked = new Promise((ok) => { done = ok; });
   await turn;
   const r = abort.signal.aborted ? null : await dialog({
-    title: ask.title,
-    message: ask.message,
-    ok: ask.kind === "hostkey" ? "Mi fido, connetti" : "Continua",
+    title: engine(ask.title),
+    message: engine(ask.message),
+    ok: ask.kind === "hostkey" ? tr("Mi fido, connetti") : tr("Continua"),
     signal: abort.signal,
     fields: [
       ...ask.fields.map((f, i) => ({
         name: String(i),
-        label: f.label.replace(/:\s*$/, "") || "Risposta",
+        label: f.label.replace(/:\s*$/, "") || tr("Risposta"),
         type: f.echo ? ("text" as const) : ("password" as const),
       })),
-      ...(ask.canRemember ? [{ name: "remember", label: "Ricorda nel portachiavi", type: "checkbox" as const }] : []),
+      ...(ask.canRemember ? [{ name: "remember", label: tr("Ricorda nel portachiavi"), type: "checkbox" as const }] : []),
     ],
   });
   done();
@@ -366,7 +367,7 @@ void listen<Prompt>("prompt", async ({ payload: { id, connId, ask } }) => {
 
 void listen<string>("closed", (e) => tabs.find((t) => t.connId === e.payload)?.view?.lost?.());
 
-void listen<string>("notice", (e) => toast(e.payload, true));
+void listen<string>("notice", (e) => toast(engine(e.payload), true));
 
 /** Su macOS il punto di rilascio conta anche la barra del titolo, che la pagina non vede. */
 let titleBar = 0;
@@ -384,7 +385,7 @@ void getCurrentWebview().onDragDropEvent(({ payload: p }) => {
   if (p.type !== "drop" || !p.paths.length) return;
   if (target?.drop) target.drop(p.paths, x!, y!);
   else if (canDrop()) void upload(p.paths, x, y);
-  else toast("Apri il pannello File di una sessione SSH per caricare i file.");
+  else toast(tr("Apri il pannello File di una sessione SSH per caricare i file."));
 });
 
 void getCurrentWindow().onCloseRequested(async (e) => {
@@ -392,14 +393,15 @@ void getCurrentWindow().onCloseRequested(async (e) => {
   if (!n) return;
   e.preventDefault();
   const r = await dialog({
-    title: "Chiudere PolloSsh?",
-    message: n === 1 ? "C'è una sessione attiva." : `Ci sono ${n} sessioni attive.`,
-    ok: "Chiudi tutto",
+    title: tr("Chiudere PolloSsh?"),
+    message: n === 1 ? tr("C'è una sessione attiva.") : tr`Ci sono ${n} sessioni attive.`,
+    ok: tr("Chiudi tutto"),
   });
   if (r) await getCurrentWindow().destroy();
 });
 
 applySettings();
+void invoke("set_language", { english: lang === "en" }).catch(fail);
 render();
 reload().catch(fail).finally(loadWorkspace);
 loadUsage().catch(fail);

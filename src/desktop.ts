@@ -5,6 +5,7 @@ import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { address, uid, type Session } from "./api";
 import { viewFor, type Tab, type View } from "./terminal";
 import { dialog, fail, h, toast } from "./ui";
+import { engine, tr } from "./i18n";
 
 /** Il minimo che noVNC si aspetta da un WebSocket, sopra i canali dell'app. */
 class Pipe {
@@ -22,7 +23,7 @@ class Pipe {
   async open(connId: string, session: Session) {
     const ch = new Channel<ArrayBuffer | { exit: string }>();
     ch.onmessage = (m) => {
-      if (!(m instanceof ArrayBuffer)) return this.ended(m.exit);
+      if (!(m instanceof ArrayBuffer)) return this.ended(engine(m.exit));
       if (this.readyState === "connecting") this.early.push(m);
       else if (this.readyState === "open") this.deliver(m);
     };
@@ -54,14 +55,14 @@ class Pipe {
   }
 
   close() {
-    this.ended("Chiusa");
+    this.ended(tr("Chiusa"));
   }
 }
 
 function vncView(tab: Tab): View {
   const s = tab.session!;
   const screen = h("div", { className: "screen" });
-  const status = h("span", { className: "grow" }, "Connessione in corso…");
+  const status = h("span", { className: "grow" }, tr("Connessione in corso…"));
   const button = (text: string, run: () => unknown) =>
     h("button", { type: "button", onclick: () => void Promise.resolve(run()).catch(fail) }, text);
   let rfb: RFB | null = null;
@@ -71,7 +72,7 @@ function vncView(tab: Tab): View {
 
   const only = h("input", { type: "checkbox" });
   only.onchange = () => { if (rfb) rfb.viewOnly = only.checked; };
-  const again = button("Riconnetti", () => connect());
+  const again = button(tr("Riconnetti"), () => connect());
   const el = h(
     "div",
     { className: "view" },
@@ -79,14 +80,14 @@ function vncView(tab: Tab): View {
       "header",
       {},
       status,
-      h("label", { className: "inline" }, only, "Solo visione"),
-      button("Invia appunti", async () => { rfb?.clipboardPasteFrom(await readText()); toast("Appunti inviati al server"); }),
-      button("Copia dal server", async () => {
-        if (!remoteClip) return toast("Il server non ha ancora inviato appunti");
+      h("label", { className: "inline" }, only, tr("Solo visione")),
+      button(tr("Invia appunti"), async () => { rfb?.clipboardPasteFrom(await readText()); toast(tr("Appunti inviati al server")); }),
+      button(tr("Copia dal server"), async () => {
+        if (!remoteClip) return toast(tr("Il server non ha ancora inviato appunti"));
         await writeText(remoteClip);
-        toast("Copiato");
+        toast(tr("Copiato"));
       }),
-      button("Ctrl+Alt+Canc", () => rfb?.sendCtrlAltDel()),
+      button(tr("Ctrl+Alt+Canc"), () => rfb?.sendCtrlAltDel()),
       again,
     ),
     screen,
@@ -106,10 +107,10 @@ function vncView(tab: Tab): View {
     if (types.every((t) => known[t])) return known;
     return dialog({
       title: address(s),
-      ok: "Continua",
+      ok: tr("Continua"),
       fields: types.map((t) => ({
         name: t,
-        label: { username: "Utente", password: "Password", target: "Destinazione" }[t] ?? t,
+        label: { username: tr("Utente"), password: "Password", target: tr("Destinazione") }[t] ?? t,
         type: t === "password" ? ("password" as const) : ("text" as const),
         value: known[t],
       })),
@@ -119,7 +120,7 @@ function vncView(tab: Tab): View {
   async function connect() {
     rfb?.disconnect();
     screen.replaceChildren();
-    set(false, "Connessione in corso…");
+    set(false, tr("Connessione in corso…"));
     again.hidden = true;
     const pipe = new Pipe();
     let refused = "";
@@ -130,25 +131,25 @@ function vncView(tab: Tab): View {
       r.scaleViewport = true;
       r.background = "transparent";
       r.viewOnly = only.checked;
-      r.addEventListener("connect", () => { set(true, `Connesso a ${address(s)}`); r.focus(); });
-      r.addEventListener("disconnect", () => { if (rfb === r && !disposed) set(false, refused || "Connessione chiusa"); });
+      r.addEventListener("connect", () => { set(true, tr`Connesso a ${address(s)}`); r.focus(); });
+      r.addEventListener("disconnect", () => { if (rfb === r && !disposed) set(false, refused || tr("Connessione chiusa")); });
       r.addEventListener("clipboard", (e) => { remoteClip = (e as CustomEvent<{ text: string }>).detail.text; });
       r.addEventListener("securityfailure", (e) => {
-        refused = `Accesso rifiutato. ${(e as CustomEvent<{ reason?: string }>).detail.reason ?? ""}`;
+        refused = tr`Accesso rifiutato. ${(e as CustomEvent<{ reason?: string }>).detail.reason ?? ""}`;
       });
       r.addEventListener("serververification", () => {
-        refused = "Il server chiede una verifica della chiave non supportata";
+        refused = tr("Il server chiede una verifica della chiave non supportata");
         r.disconnect();
       });
       r.addEventListener("credentialsrequired", async (e) => {
         const c = await credentials((e as CustomEvent<{ types: string[] }>).detail.types);
         if (c) r.sendCredentials(c);
-        else { refused = "Accesso annullato"; r.disconnect(); }
+        else { refused = tr("Accesso annullato"); r.disconnect(); }
       });
       await pipe.open(tab.connId, s);
     } catch (e) {
       pipe.close();
-      if (!disposed) set(false, String(e));
+      if (!disposed) set(false, engine(e));
     }
   }
 
@@ -165,11 +166,11 @@ function vncView(tab: Tab): View {
 function rdpView(tab: Tab): View {
   const s = tab.session!;
   const status = h("p", {}, "");
-  const open = h("button", { type: "button", className: "primary" }, "Apri Desktop remoto");
+  const open = h("button", { type: "button", className: "primary" }, tr("Apri Desktop remoto"));
   let port: number | null = null;
   async function run() {
     open.disabled = true;
-    status.textContent = "Apertura in corso…";
+    status.textContent = tr("Apertura in corso…");
     try {
       if (s.jump) {
         await tab.connect();
@@ -181,13 +182,13 @@ function rdpView(tab: Tab): View {
       }
       await invoke("rdp_open", { session: s, port });
       status.textContent = s.jump
-        ? "Aperto nel client del sistema, attraverso il jump host. Tieni aperta questa scheda finché lo usi."
-        : "Aperto nel client del sistema. Puoi chiudere questa scheda.";
+        ? tr("Aperto nel client del sistema, attraverso il jump host. Tieni aperta questa scheda finché lo usi.")
+        : tr("Aperto nel client del sistema. Puoi chiudere questa scheda.");
     } catch (e) {
       // Con il jump host caduto il prossimo tentativo riparte da zero.
       port = null;
       view.live = tab.connected = false;
-      status.textContent = String(e);
+      status.textContent = engine(e);
     }
     open.disabled = false;
     tab.changed();

@@ -14,6 +14,9 @@
 
 PolloSsh riunisce quello che di solito richiede più programmi: terminale SSH, gestore di file, cruscotto dei server e desktop remoti. È pensato per chi sviluppa, per chi amministra server e per chi deve solo caricare un file senza imparare i comandi.
 
+> [!TIP]
+> L'interfaccia è in italiano e in inglese. Segue la lingua del sistema e si cambia dalle Impostazioni.
+
 <table>
 <tr>
 <td width="33%" valign="top"><img src="docs/icone/terminale.svg" width="44" alt=""><br><br><b>Terminale</b><br>Schede, pannelli divisi e riconnessione automatica.</td>
@@ -164,6 +167,7 @@ npm run tauri dev
 | `npm run tauri build` | Crea i pacchetti per il sistema in uso |
 | `npm run build` | Controlla i tipi e compila l'interfaccia |
 | `cargo test` (in `src-tauri`) | Esegue i test; su macOS e Linux usa un vero `sshd` temporaneo |
+| `npm run testi` | Controlla che ogni testo sia tradotto |
 | `npm run licenze` | Controlla le licenze e aggiorna l'elenco |
 
 ```text
@@ -182,7 +186,7 @@ src-tauri/tests/   Test contro un server SSH reale
 
 1. Per una modifica grande, apri prima una [segnalazione](https://github.com/BiosBrick/Pollo/issues) e descrivi il problema.
 2. Leggi [LEGALE.md](LEGALE.md): niente codice, icone o testi presi da altri client.
-3. Prima della pull request esegui `npm run build` e `cargo test`. Se cambi le dipendenze, anche `npm run licenze`.
+3. Prima della pull request esegui `npm run build`, `npm run testi` e `cargo test`. Se cambi le dipendenze, anche `npm run licenze`.
 
 ## Licenza
 

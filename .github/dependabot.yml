@@ -1,0 +1,8 @@
+# Le azioni della CI sono fissate a un commit: qui arrivano le proposte di aggiornamento.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2

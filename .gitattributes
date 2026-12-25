@@ -1,0 +1,3 @@
+# I file restano com'è scritto nel repository anche su Windows: gli script che l'app
+# manda ai server, con un a capo di Windows, non funzionerebbero.
+* -text

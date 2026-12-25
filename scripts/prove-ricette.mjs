@@ -22,8 +22,8 @@ Object.assign(globalThis, {
     },
   },
 });
-// Da Node 21 esiste già.
-globalThis.navigator ??= { userAgent: "node", platform: "", language: "it" };
+// Da Node 21 esiste già, con la lingua del computer: le prove leggono i testi in italiano.
+Object.defineProperty(globalThis, "navigator", { value: { userAgent: "node", platform: "", language: "it" }, configurable: true });
 // Va caricato prima: così si accorge di non avere una finestra.
 const { Terminal } = (await import("@xterm/xterm")).default;
 const vite = await createServer({

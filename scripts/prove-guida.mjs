@@ -2,9 +2,12 @@
 //   npm run prove:unita
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { posix } from "node:path";
 import test from "node:test";
 import ts from "typescript";
+
+// I collegamenti usano sempre "/", anche su Windows.
+const { dirname, join } = posix;
 
 const read = (path) => readFileSync(path, "utf8").replace(/\r\n/g, "\n");
 const load = (path, deps = {}) => {

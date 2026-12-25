@@ -1,12 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Shellhen",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "identifier": "app.shellhen.client",
   "build": {
-    "beforeDevCommand": "npm run dev",
+    "beforeDevCommand": "npm run motore && npm run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "npm run build",
+    "beforeBuildCommand": "npm run motore && npm run build",
     "frontendDist": "../dist"
   },
   "app": {
@@ -20,7 +20,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:",
+      "csp": "default-src 'self' ipc: http://ipc.localhost; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:",
       "dangerousDisableAssetCspModification": [
         "style-src"
       ]
@@ -49,10 +49,23 @@
     "macOS": {
       "signingIdentity": "-"
     },
+    "linux": {
+      "deb": {
+        "recommends": [
+          "curl"
+        ]
+      },
+      "rpm": {
+        "recommends": [
+          "curl"
+        ]
+      }
+    },
     "resources": {
       "../LICENSE": "LICENSE",
       "../NOTICE": "NOTICE",
-      "../LICENZE-TERZE-PARTI.txt": "LICENZE-TERZE-PARTI.txt"
+      "../LICENZE-TERZE-PARTI.txt": "LICENZE-TERZE-PARTI.txt",
+      "engine/": "engine/"
     }
   }
 }

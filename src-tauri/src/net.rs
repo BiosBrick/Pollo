@@ -1,6 +1,5 @@
-//! Protocolli diversi da SSH: Telnet, VNC (solo trasporto), seriale e RDP.
+//! Protocolli di rete diversi da SSH: Telnet, VNC (solo trasporto) e RDP.
 
-use std::io::ErrorKind;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -38,8 +37,8 @@ pub fn raw(stream: Box<dyn Stream>, out: impl Fn(TermOut) + Send + 'static) -> T
     run(stream, None, out)
 }
 
-pub fn telnet(stream: Box<dyn Stream>, cols: u32, rows: u32, out: impl Fn(TermOut) + Send + 'static) -> Term {
-    run(stream, Some(Telnet::new(cols, rows)), out)
+pub fn telnet(stream: Box<dyn Stream>, kind: &str, cols: u32, rows: u32, out: impl Fn(TermOut) + Send + 'static) -> Term {
+    run(stream, Some(Telnet::new(kind, cols, rows)), out)
 }
 
 fn run(stream: Box<dyn Stream>, mut telnet: Option<Telnet>, out: impl Fn(TermOut) + Send + 'static) -> Term {
@@ -61,6 +60,7 @@ fn run(stream: Box<dyn Stream>, mut telnet: Option<Telnet>, out: impl Fn(TermOut
                             Some(t) => t.resize(c, r),
                             None => continue,
                         },
+                        Some(TermCmd::Serial(..)) => continue,
                         Some(TermCmd::Close) | None => break "Connessione chiusa".to_string(),
                     };
                     if let Err(e) = w.write_all(&bytes).await { break e.to_string() }
@@ -119,7 +119,9 @@ enum State {
 }
 
 /// Negoziazione Telnet (RFC 854, 855, 1073, 1091).
-struct Telnet {
+pub(crate) struct Telnet {
+    /// Tipo di terminale dichiarato.
+    kind: String,
     state: State,
     size: (u32, u32),
     naws: bool,
@@ -129,8 +131,8 @@ struct Telnet {
 }
 
 impl Telnet {
-    fn new(cols: u32, rows: u32) -> Self {
-        Self { state: State::Data, size: (cols, rows), naws: false, ours: [false; 256], theirs: [false; 256] }
+    pub(crate) fn new(kind: &str, cols: u32, rows: u32) -> Self {
+        Self { kind: kind.into(), state: State::Data, size: (cols, rows), naws: false, ours: [false; 256], theirs: [false; 256] }
     }
 
     fn escape(data: &[u8]) -> Vec<u8> {
@@ -204,7 +206,7 @@ impl Telnet {
     }
 
     /// Separa il testo dai comandi; restituisce `(testo, risposta)`.
-    fn feed(&mut self, input: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    pub(crate) fn feed(&mut self, input: &[u8]) -> (Vec<u8>, Vec<u8>) {
         let (mut data, mut reply) = (Vec::with_capacity(input.len()), vec![]);
         for &b in input {
             self.state = match std::mem::replace(&mut self.state, State::Data) {
@@ -244,7 +246,7 @@ impl Telnet {
                 State::SubIac(s) if b == SE => {
                     if s.starts_with(&[TTYPE, 1]) {
                         reply.extend([IAC, SB, TTYPE, 0]);
-                        reply.extend(b"xterm-256color");
+                        reply.extend(self.kind.as_bytes());
                         reply.extend([IAC, SE]);
                     }
                     State::Data
@@ -259,61 +261,6 @@ impl Telnet {
     }
 }
 
-pub fn serial_ports() -> Res<Vec<String>> {
-    let mut v: Vec<String> = serial2::SerialPort::available_ports()
-        .map_err(err)?
-        .into_iter()
-        .map(|p| p.display().to_string())
-        .collect();
-    v.sort();
-    Ok(v)
-}
-
-/// Porta seriale 8N1 senza controllo di flusso.
-pub fn serial(path: &str, baud: u32, out: impl Fn(TermOut) + Send + 'static) -> Res<Term> {
-    let mut port = serial2::SerialPort::open(path, baud).map_err(|e| format!("{path}: {e}"))?;
-    port.set_read_timeout(Duration::from_millis(100)).map_err(err)?;
-    let port = Arc::new(port);
-    let (tx, mut rx) = mpsc::unbounded_channel();
-    let flow = Arc::new(Flow::default());
-    let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
-
-    let (p, d) = (port.clone(), done.clone());
-    std::thread::spawn(move || {
-        while let Some(cmd) = rx.blocking_recv() {
-            match cmd {
-                TermCmd::Data(b) if p.write_all(&b).is_err() => break,
-                TermCmd::Close => break,
-                _ => {}
-            }
-        }
-        d.store(true, std::sync::atomic::Ordering::SeqCst);
-    });
-
-    let f = flow.clone();
-    let rt = tokio::runtime::Handle::current();
-    std::thread::spawn(move || {
-        let mut buf = vec![0u8; 4096];
-        let reason = loop {
-            if done.load(std::sync::atomic::Ordering::SeqCst) {
-                break "Porta chiusa".to_string();
-            }
-            rt.block_on(f.ready());
-            match port.read(&mut buf) {
-                Ok(0) => break "Dispositivo scollegato".into(),
-                Ok(n) => {
-                    f.sent(n);
-                    out(TermOut::Data(buf[..n].to_vec()));
-                }
-                Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::Interrupted | ErrorKind::WouldBlock) => {}
-                Err(e) => break format!("Dispositivo scollegato: {e}"),
-            }
-        };
-        out(TermOut::Exit(reason));
-    });
-    Ok(Term { tx, flow })
-}
-
 /// Apre il client Desktop remoto già installato nel sistema.
 pub fn rdp(s: &Session, host: &str, port: u16) -> Res<()> {
     if [host, &s.user].iter().any(|v| v.chars().any(char::is_control)) {
@@ -323,7 +270,8 @@ pub fn rdp(s: &Session, host: &str, port: u16) -> Res<()> {
 
     #[cfg(target_os = "linux")]
     {
-        let mut args = vec![format!("/v:{address}"), "/dynamic-resolution".into(), "+clipboard".into()];
+        let clipboard = if s.share_clipboard { "+clipboard" } else { "-clipboard" };
+        let mut args = vec![format!("/v:{address}"), "/dynamic-resolution".into(), clipboard.into()];
         if !s.user.is_empty() {
             args.push(format!("/u:{}", s.user));
         }
@@ -333,7 +281,7 @@ pub fn rdp(s: &Session, host: &str, port: u16) -> Res<()> {
                     std::thread::spawn(move || child.wait());
                     return Ok(());
                 }
-                Err(e) if e.kind() == ErrorKind::NotFound => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => return Err(err(e)),
             }
         }
@@ -346,14 +294,7 @@ pub fn rdp(s: &Session, host: &str, port: u16) -> Res<()> {
         std::fs::create_dir_all(&dir).map_err(err)?;
         let name = if s.id.is_empty() { "rapida" } else { &s.id };
         let file = dir.join(format!("{name}.rdp"));
-        let mut text = format!(
-            "full address:s:{address}\r\nprompt for credentials:i:1\r\nauthentication level:i:2\r\n\
-             redirectclipboard:i:1\r\ndynamic resolution:i:1\r\n"
-        );
-        if !s.user.is_empty() {
-            text += &format!("username:s:{}\r\n", s.user);
-        }
-        std::fs::write(&file, text).map_err(err)?;
+        std::fs::write(&file, rdp_file(s, &address)).map_err(err)?;
         let program = if cfg!(windows) { "mstsc.exe" } else { "/usr/bin/open" };
         let mut child = std::process::Command::new(program).arg(&file).spawn().map_err(err)?;
         if cfg!(windows) {
@@ -365,13 +306,37 @@ pub fn rdp(s: &Session, host: &str, port: u16) -> Res<()> {
     }
 }
 
+/// Appunti solo con un sì; dischi e stampanti di questo computer mai.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+fn rdp_file(s: &Session, address: &str) -> String {
+    let mut text = format!(
+        "full address:s:{address}\r\nprompt for credentials:i:1\r\nauthentication level:i:2\r\ndynamic resolution:i:1\r\n\
+         redirectclipboard:i:{}\r\ndrivestoredirect:s:\r\nredirectprinters:i:0\r\n",
+        u8::from(s.share_clipboard)
+    );
+    if !s.user.is_empty() {
+        text += &format!("username:s:{}\r\n", s.user);
+    }
+    text
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
+    fn il_programma_esterno_riceve_gli_appunti_solo_con_un_si() {
+        let mut s = Session { user: "anna".into(), ..Default::default() };
+        let text = rdp_file(&s, "192.0.2.1:3389");
+        assert!(text.contains("redirectclipboard:i:0\r\ndrivestoredirect:s:\r\nredirectprinters:i:0\r\n"), "{text}");
+        assert!(text.contains("username:s:anna\r\n"));
+        s.share_clipboard = true;
+        assert!(rdp_file(&s, "x").contains("redirectclipboard:i:1\r\n"));
+    }
+
+    #[test]
     fn telnet_negozia_e_separa() {
-        let mut t = Telnet::new(80, 24);
+        let mut t = Telnet::new("vt100", 80, 24);
         let (d, r) = t.feed(&[b'a', IAC, WILL, ECHO, b'b', IAC, IAC, b'\r', 0, b'\n', IAC, DO, NAWS]);
         assert_eq!(d, [b'a', b'b', IAC, b'\r', b'\n']);
         assert_eq!(r, [IAC, DO, ECHO, IAC, WILL, NAWS, IAC, SB, NAWS, 0, 80, 0, 24, IAC, SE]);
@@ -380,6 +345,8 @@ mod tests {
         // Comando spezzato tra due letture.
         assert!(t.feed(&[IAC]).1.is_empty());
         assert_eq!(t.feed(&[DO, 99]).1, [IAC, WONT, 99]);
+        let asked = t.feed(&[IAC, SB, TTYPE, 1, IAC, SE]).1;
+        assert_eq!(asked, [&[IAC, SB, TTYPE, 0][..], b"vt100", &[IAC, SE]].concat());
         assert_eq!(Telnet::escape(&[IAC, b'\r']), [IAC, IAC, b'\r', 0]);
     }
 }

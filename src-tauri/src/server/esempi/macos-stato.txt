@@ -1,0 +1,43 @@
+@os
+system=Darwin
+kernel=27.2.0
+name=macOS 27.2.1
+cpus=15
+@boot
+1798182789 { sec = 1798179189, usec = 937744 } Fri Dec 25 07:13:09 2026
+@load
+{ 3.15 2.68 2.07 }
+@cputop
+CPU usage: 26.61% user, 6.83% sys, 66.54% idle 
+CPU usage: 47.58% user, 3.81% sys, 48.59% idle 
+@vmstat
+hw.memsize: 25769803776
+Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                                    39908.
+Pages active:                                 636861.
+Pages inactive:                               619616.
+Pages wired down:                             152747.
+Pages purgeable:                               29506.
+"Translation faults":                       43449608.
+File-backed pages:                            429851.
+Anonymous pages:                              844045.
+Pages stored in compressor:                   129115.
+Pages occupied by compressor:                  47600.
+@netstat
+Name       Mtu   Network       Address            Ipkts Ierrs     Ibytes    Opkts Oerrs     Obytes  Coll
+lo0        16384 <Link#1>                        133147     0  623465057   133147     0  623465057     0
+lo0        16384 127           127.0.0.1         133147     -  623465057   133147     -  623465057     -
+gif0*      1280  <Link#2>                             0     0          0        0     0          0     0
+en0        1500  <Link#12>   02:00:00:00:00:01   900000     0 1000000000   400000     0   50000000     0
+en0        1500  192.168.1     192.168.1.20      900000     - 1000000000   400000     -   50000000     -
+@ps
+31355 anna              96.0  3.5 /Users/anna/.rustup/toolchains/stable-aarch64-apple-darwin/bin/rustc
+  515 root               5.5  0.1 /usr/libexec/syspolicyd
+ 1136 anna               4.3  1.6 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+@df
+Filesystem     1024-blocks      Used Available Capacity  Mounted on
+/dev/disk3s1s1   971298980  13437792  84491560    14%    /
+devfs                  198       198         0   100%    /dev
+/dev/disk3s6     971298980        20  84491560     1%    /System/Volumes/VM
+/dev/disk3s5     971298980 861174120  84491560    92%    /System/Volumes/Data
+map auto_home            0         0         0   100%    /System/Volumes/Data/home

@@ -1,0 +1,7 @@
+@docker
+@problem
+permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock
+@podman
+web	Up 2 hours ago	Up 2 hours ago	localhost/web:latest	map[com.docker.compose.project:vecchio a:b]
+@stats
+Error: stats is not supported in rootless mode without cgroups v2

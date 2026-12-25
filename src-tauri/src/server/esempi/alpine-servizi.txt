@@ -1,0 +1,12 @@
+@openrc
+Runlevel: default
+ crond                                                             [  started  ]
+ sshd                                             [  started 01:02:03 (0)  ]
+ nginx                                                             [  crashed  ]
+Runlevel: boot
+ networking                                                        [  started  ]
+ swap                                                              [  stopped  ]
+Dynamic Runlevel: hotplugged
+Dynamic Runlevel: needed/wanted
+ sshd                                                              [  started  ]
+Dynamic Runlevel: manual

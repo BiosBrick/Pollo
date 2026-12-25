@@ -1,0 +1,22 @@
+name: Idea / Idea
+description: Something Shellhen could do, or do better / Qualcosa che Shellhen potrebbe fare, o fare meglio
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you need to do? / Che cosa devi fare?
+      description: The real situation, before the solution. / La situazione reale, prima della soluzione.
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: How do you do it today? / Come fai oggi?
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to see? / Che cosa vorresti vedere?
+      description: |
+        Describe it in your own words. Do not paste code, icons or texts of other programs.
+
+        Descrivilo con parole tue. Non incollare codice, icone o testi di altri programmi.

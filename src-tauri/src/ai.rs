@@ -3,15 +3,15 @@
 //! in una cartella privata: nessuna porta di rete, e se si blocca l'app resta viva.
 
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::sync::Mutex;
 use std::time::Duration;
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::process::{Child, Command};
+use tokio::process::Child;
 
+use crate::leash::{launch, Leash};
 use crate::ssh::{err, Res};
 
 /// Gemma 4 E2B pubblicato da Google, licenza Apache 2.0, a una versione precisa.
@@ -20,14 +20,88 @@ pub const SIZE: u64 = 3_349_516_256;
 pub const SHA: &str = "fa401b55b07ee70a54c6dae3903c783a6e65064312529ea57175cb5f8dec6634";
 const NAME: &str = "gemma-4-E2B-q4_0.gguf";
 
-/// Lancia il programma in modo che si chiuda da solo se l'app sparisce: lo
-/// tiene in vita un filo collegato all'app, che si spezza con lei.
-const GUARD: &str = r#"exec 3<&0; "$0" "$@" 3<&- </dev/null & p=$!; (cat <&3 >/dev/null; kill $p 2>/dev/null) & w=$!; wait $p; c=$?; kill $w 2>/dev/null; exit $c"#;
+/// Il motore usa la scheda grafica solo sui Mac con Apple Silicon; altrove lavora il processore.
+const GPU: bool = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+/// Quanto aspettare che il modello sia in memoria, e poi una risposta intera.
+const LOAD: Duration = Duration::from_secs(if GPU { 60 } else { 240 });
+const ANSWER: Duration = Duration::from_secs(if GPU { 600 } else { 2400 });
 
-fn guarded(program: &Path, args: &[&str]) -> Command {
-    let mut c = Command::new("/bin/sh");
-    c.arg("-c").arg(GUARD).arg(program).args(args).stdin(Stdio::piped()).stdout(Stdio::null()).kill_on_drop(false);
-    c
+/// Ciò che conta di questo computer per il modello.
+#[derive(Clone, Debug)]
+pub struct Machine {
+    /// Memoria in byte; 0 = non si sa, e allora non decide nulla.
+    pub memory: u64,
+    /// Il processore ha le istruzioni con cui è compilato il motore.
+    pub able: bool,
+    pub cores: usize,
+}
+
+impl Machine {
+    pub fn here() -> &'static Machine {
+        static HERE: std::sync::OnceLock<Machine> = std::sync::OnceLock::new();
+        HERE.get_or_init(|| Machine { memory: memory().unwrap_or(0), able: able(), cores: std::thread::available_parallelism().map_or(0, |n| n.get()) })
+    }
+
+    /// Perché qui il modello non può girare: "cpu", "memory" o niente.
+    fn why(&self) -> &'static str {
+        if !self.able {
+            "cpu"
+        // Un computer da 8 GB ne dichiara un po' meno: una parte è del sistema o della scheda grafica.
+        } else if self.memory != 0 && self.memory < 6_500_000_000 {
+            "memory"
+        } else {
+            ""
+        }
+    }
+
+    /// Prima di scaricare 3 GB che non servirebbero.
+    pub fn check(&self) -> Res<()> {
+        match self.why() {
+            "cpu" => Err("Il processore di questo computer è troppo vecchio per il modello: gli manca AVX2".into()),
+            "memory" => Err("Questo computer non ha abbastanza memoria per il modello: servono almeno 8 GB".into()),
+            _ => Ok(()),
+        }
+    }
+}
+
+fn able() -> bool {
+    #[cfg(target_arch = "x86_64")]
+    return std::is_x86_feature_detected!("avx2")
+        && std::is_x86_feature_detected!("fma")
+        && std::is_x86_feature_detected!("f16c")
+        && std::is_x86_feature_detected!("bmi2");
+    #[cfg(not(target_arch = "x86_64"))]
+    true
+}
+
+#[cfg(target_os = "macos")]
+fn memory() -> Option<u64> {
+    let o = std::process::Command::new("/usr/sbin/sysctl").args(["-n", "hw.memsize"]).output().ok()?;
+    String::from_utf8_lossy(&o.stdout).trim().parse().ok()
+}
+
+#[cfg(target_os = "linux")]
+fn memory() -> Option<u64> {
+    let t = std::fs::read_to_string("/proc/meminfo").ok()?;
+    Some(t.lines().find_map(|l| l.strip_prefix("MemTotal:"))?.split_whitespace().next()?.parse::<u64>().ok()? * 1024)
+}
+
+#[cfg(windows)]
+fn memory() -> Option<u64> {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    let mut m = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    // SAFETY: la struttura è nostra e dichiara la propria dimensione.
+    (unsafe { GlobalMemoryStatusEx(&mut m) } != 0).then_some(m.ullTotalPhys)
+}
+
+/// Il curl del sistema: c'è su macOS e Windows, su Linux quasi sempre.
+pub(crate) fn curl() -> Res<PathBuf> {
+    let path = if cfg!(windows) {
+        PathBuf::from(std::env::var_os("SystemRoot").unwrap_or("C:\\Windows".into())).join("System32").join("curl.exe")
+    } else {
+        "/usr/bin/curl".into()
+    };
+    if path.exists() { Ok(path) } else { Err("Manca il programma curl: installalo e riprova".into()) }
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -37,12 +111,17 @@ pub struct Status {
     pub phase: &'static str,
     pub have: u64,
     pub total: u64,
+    /// Se "unsupported": "engine" (questa versione non ha il motore), "cpu" o "memory".
+    pub why: &'static str,
+    pub memory: u64,
+    /// Lavora solo il processore: "yes", oppure "very" se è anche piccolo.
+    pub slow: &'static str,
 }
 
 #[derive(Default)]
 pub struct Ai {
     /// Fase del lavoro in corso, e il filo che lo tiene in vita.
-    job: Mutex<Option<(&'static str, Option<tokio::process::ChildStdin>)>>,
+    job: Mutex<Option<(&'static str, Option<Leash>)>>,
     engine: tokio::sync::Mutex<Option<Engine>>,
     /// Interrompe la domanda in corso.
     pub stop: tokio::sync::Notify,
@@ -50,13 +129,14 @@ pub struct Ai {
 
 struct Engine {
     child: Child,
+    /// Lasciarlo andare basta a fermare il motore.
+    leash: Option<Leash>,
     dir: PathBuf,
 }
 
 impl Drop for Engine {
     fn drop(&mut self) {
-        // Chiudere il filo basta a fermare il motore.
-        drop(self.child.stdin.take());
+        self.leash = None;
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
@@ -70,7 +150,7 @@ fn length(p: &Path) -> u64 {
 }
 
 impl Ai {
-    pub fn status(&self, dir: &Path, engine: bool) -> Status {
+    pub fn status(&self, dir: &Path, engine: bool, machine: &Machine) -> Status {
         let have = length(&dir.join(NAME));
         let part = length(&dir.join(format!("{NAME}.part")));
         let phase = match self.job.lock().unwrap().as_ref() {
@@ -78,9 +158,14 @@ impl Ai {
             Some((p, _)) => p,
             None if have == SIZE => "ready",
             None if part > 0 => "paused",
+            // Chi lo ha già scaricato deve poterlo eliminare: per lui valgono le voci qui sopra.
+            None if !machine.why().is_empty() => "unsupported",
             None => "absent",
         };
-        Status { phase, have: if phase == "ready" { have } else { part }, total: SIZE }
+        Status {
+            phase, have: if phase == "ready" { have } else { part }, total: SIZE, why: if engine { machine.why() } else { "engine" }, memory: machine.memory,
+            slow: if GPU { "" } else if machine.cores < 4 { "very" } else { "yes" },
+        }
     }
 
     /// Scarica, riprendendo da dove era rimasto. Torna anche se messo in pausa.
@@ -111,17 +196,13 @@ impl Ai {
             // Nelle prove il server è locale e senza certificato.
             let proto = if cfg!(test) { "=https,http" } else { "=https" };
             let out = part.to_string_lossy().into_owned();
-            let mut child = guarded(
-                Path::new("/usr/bin/curl"),
+            let (mut child, line) = launch(
+                &curl()?,
                 &["-sSfL", "--proto", proto, "--proto-redir", proto, "--connect-timeout", "20", "--speed-limit", "1000",
                   "--speed-time", "60", "--retry", "5", "-C", "-", "-A", "Mozilla/5.0", "-o", &out, url],
-            )
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(err)?;
-            let line = child.stdin.take();
+            )?;
             if let Some(j) = self.job.lock().unwrap().as_mut() {
-                j.1 = line;
+                j.1 = Some(line);
             }
             let ok = child.wait().await.map_err(err)?.success();
             // Messo in pausa: il filo non c'è più.
@@ -168,13 +249,12 @@ impl Ai {
     /// Spegne il motore e libera la memoria.
     pub async fn close(&self) {
         if let Some(mut e) = self.engine.lock().await.take() {
-            drop(e.child.stdin.take());
+            e.leash = None;
             let _ = tokio::time::timeout(Duration::from_secs(5), e.child.wait()).await;
         }
     }
 
     /// Fa una domanda; `on_text` riceve la risposta man mano.
-    #[cfg(unix)]
     pub async fn ask(&self, engine: &Path, dir: &Path, body: serde_json::Value, on_text: impl Fn(&str)) -> Res<String> {
         let mut slot = self.engine.lock().await;
         let work = async {
@@ -186,7 +266,7 @@ impl Ai {
             talk(&sock, &body, &on_text).await
         };
         let r = tokio::select! {
-            r = tokio::time::timeout(Duration::from_secs(600), work) => r.unwrap_or_else(|_| Err("Il modello non ha risposto in tempo".into())),
+            r = tokio::time::timeout(ANSWER, work) => r.unwrap_or_else(|_| Err("Il modello non ha risposto in tempo".into())),
             _ = self.stop.notified() => Err("Interrotto".into()),
         };
         // Dopo un errore o un'interruzione si riparte da un motore pulito.
@@ -194,11 +274,6 @@ impl Ai {
             *slot = None;
         }
         r
-    }
-
-    #[cfg(not(unix))]
-    pub async fn ask(&self, _: &Path, _: &Path, _: serde_json::Value, _: impl Fn(&str)) -> Res<String> {
-        Err("L'AI non è ancora disponibile per questo computer".into())
     }
 }
 
@@ -215,33 +290,61 @@ fn digest(p: &Path) -> Res<String> {
     }
 }
 
+#[cfg(unix)]
 async fn free_space(dir: &Path) -> Option<u64> {
-    let o = Command::new("/bin/df").arg("-Pk").arg(dir).output().await.ok()?;
+    let o = tokio::process::Command::new("/bin/df").arg("-Pk").arg(dir).output().await.ok()?;
     let t = String::from_utf8_lossy(&o.stdout).into_owned();
     Some(t.lines().nth(1)?.split_whitespace().nth(3)?.parse::<u64>().ok()? * 1024)
 }
 
-#[cfg(unix)]
+#[cfg(windows)]
+async fn free_space(dir: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    let path: Vec<u16> = dir.as_os_str().encode_wide().chain([0]).collect();
+    let mut free = 0;
+    // SAFETY: il percorso finisce con zero; i due valori che non servono possono mancare.
+    let ok = unsafe { windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(path.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut()) };
+    (ok != 0).then_some(free)
+}
+
+/// Una cartella che solo questo utente può aprire: su Windows lo è già quella dei file temporanei.
+#[cfg_attr(windows, allow(unused_mut))]
+fn private(dir: &Path) -> std::io::Result<()> {
+    let mut b = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
+    b.create(dir)
+}
+
+/// Accende il motore: ascolta soltanto sul socket `ai.sock` della sua cartella, mai sulla rete.
+fn power(engine: &Path, model: &Path) -> Res<Engine> {
+    // Nome breve: i percorsi dei socket hanno un limite di circa cento caratteri.
+    let dir = std::env::temp_dir().join(format!("shn-{}", &uuid::Uuid::new_v4().simple().to_string()[..12]));
+    private(&dir).map_err(err)?;
+    let sock = dir.join("ai.sock");
+    let started = launch(
+        engine,
+        &["-m", &model.to_string_lossy(), "--host", &sock.to_string_lossy(), "-c", "16384", "-np", "1", "-ngl", "99", "--offline", "--no-ui", "--no-slots", "--log-disable"],
+    );
+    match started {
+        Ok((child, leash)) => Ok(Engine { child, leash: Some(leash), dir }),
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&dir);
+            Err(e)
+        }
+    }
+}
+
 async fn start(engine: &Path, model: &Path) -> Res<Engine> {
-    use std::os::unix::fs::DirBuilderExt;
     if length(model) != SIZE {
         return Err("Il modello non è ancora stato scaricato".into());
     }
-    // Nome breve: i percorsi dei socket hanno un limite di circa cento caratteri.
-    let dir = std::env::temp_dir().join(format!("shn-{}", &uuid::Uuid::new_v4().simple().to_string()[..12]));
-    std::fs::DirBuilder::new().mode(0o700).create(&dir).map_err(err)?;
-    let sock = dir.join("ai.sock");
-    let child = guarded(
-        engine,
-        &["-m", &model.to_string_lossy(), "--host", &sock.to_string_lossy(), "-c", "16384", "-np", "1", "-ngl", "99", "--offline", "--no-ui", "--no-slots", "--log-disable"],
-    )
-    .stderr(Stdio::null())
-    .spawn()
-    .map_err(err)?;
-    let mut e = Engine { child, dir };
-    for _ in 0..600 {
+    let mut e = power(engine, model)?;
+    let sock = e.dir.join("ai.sock");
+    let from = std::time::Instant::now();
+    while from.elapsed() < LOAD {
         if e.child.try_wait().map_err(err)?.is_some() {
-            return Err("Il motore AI non è partito: serve macOS 13.3 o successivo e abbastanza memoria libera".into());
+            return Err("Il motore AI non è partito: chiudi qualche programma per liberare memoria e riprova. Su Mac serve macOS 13.3 o successivo".into());
         }
         if let Ok(r) = request(&sock, "GET", "/health", "", &|_| {}).await {
             if r.0 == 200 {
@@ -253,7 +356,6 @@ async fn start(engine: &Path, model: &Path) -> Res<Engine> {
     Err("Il modello non ha risposto in tempo".into())
 }
 
-#[cfg(unix)]
 async fn talk(sock: &Path, body: &serde_json::Value, on_text: &impl Fn(&str)) -> Res<String> {
     let text = Mutex::new(String::new());
     let finished = Mutex::new(String::new());
@@ -280,10 +382,51 @@ async fn talk(sock: &Path, body: &serde_json::Value, on_text: &impl Fn(&str)) ->
     Ok(text.into_inner().unwrap())
 }
 
-/// HTTP essenziale su socket locale: stato, corpo, e ogni riga appena arriva.
 #[cfg(unix)]
+async fn dial(sock: &Path) -> std::io::Result<tokio::net::UnixStream> {
+    tokio::net::UnixStream::connect(sock).await
+}
+
+/// Anche Windows ha questi socket, protetti dai permessi della cartella, ma tokio non li conosce.
+#[cfg(windows)]
+async fn dial(sock: &Path) -> std::io::Result<tokio::io::DuplexStream> {
+    let sock = sock.to_path_buf();
+    let s = tokio::task::spawn_blocking(move || uds_windows::UnixStream::connect(sock)).await??;
+    let shut = |s: &uds_windows::UnixStream| drop(s.shutdown(std::net::Shutdown::Both));
+    Ok(bridge(s.try_clone()?, s, shut))
+}
+
+/// Porta un canale che blocca dentro tokio, con un filo per verso. Chiuso uno dei due lati finiscono entrambi.
+#[cfg(any(windows, test))]
+fn bridge<S: std::io::Read + std::io::Write + Send + 'static>(mut from: S, mut to: S, shut: impl Fn(&S) + Send + 'static) -> tokio::io::DuplexStream {
+    let (here, there) = tokio::io::duplex(1 << 16);
+    let (mut r, mut w) = tokio::io::split(there);
+    let rt = tokio::runtime::Handle::current();
+    let back = rt.clone();
+    std::thread::spawn(move || {
+        let mut b = [0; 16384];
+        while let Ok(n @ 1..) = rt.block_on(r.read(&mut b)) {
+            if to.write_all(&b[..n]).is_err() {
+                break;
+            }
+        }
+        shut(&to);
+    });
+    std::thread::spawn(move || {
+        let mut b = [0; 16384];
+        while let Ok(n @ 1..) = from.read(&mut b) {
+            if back.block_on(w.write_all(&b[..n])).is_err() {
+                break;
+            }
+        }
+        let _ = back.block_on(w.shutdown());
+    });
+    here
+}
+
+/// HTTP essenziale su socket locale: stato, corpo, e ogni riga appena arriva.
 async fn request(sock: &Path, method: &str, path: &str, body: &str, on_line: &impl Fn(&str)) -> Res<(u16, String)> {
-    let mut s = tokio::net::UnixStream::connect(sock).await.map_err(err)?;
+    let mut s = dial(sock).await.map_err(err)?;
     let head = format!("{method} {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
     s.write_all(head.as_bytes()).await.map_err(err)?;
     s.write_all(body.as_bytes()).await.map_err(err)?;
@@ -338,9 +481,129 @@ fn unchunk(raw: &mut Vec<u8>, out: &mut Vec<u8>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    #![cfg(unix)]
     use super::*;
     use std::sync::Arc;
+
+    const GOOD: Machine = Machine { memory: 16_000_000_000, able: true, cores: 8 };
+
+    #[test]
+    fn il_computer_si_controlla_prima_di_scaricare() {
+        let dir = tempfile::tempdir().unwrap();
+        let ai = Ai::default();
+        let see = |m: &Machine, engine| { let s = ai.status(dir.path(), engine, m); (s.phase, s.why) };
+        assert_eq!(see(&GOOD, true), ("absent", ""));
+        assert_eq!(see(&GOOD, false), ("unsupported", "engine"));
+        // Un portatile da 8 GB, uno da 4, uno senza AVX2, e uno di cui non si sa la memoria.
+        assert_eq!(see(&Machine { memory: 7_400_000_000, ..GOOD }, true), ("absent", ""));
+        let small = Machine { memory: 3_900_000_000, ..GOOD };
+        assert_eq!(see(&small, true), ("unsupported", "memory"));
+        assert!(small.check().unwrap_err().contains("8 GB"));
+        assert_eq!(see(&Machine { able: false, ..GOOD }, true), ("unsupported", "cpu"));
+        assert_eq!(see(&Machine { memory: 0, ..GOOD }, true), ("absent", ""));
+        // Uno scaricamento già a metà si può ancora eliminare.
+        std::fs::write(dir.path().join(format!("{NAME}.part")), "x").unwrap();
+        assert_eq!(see(&small, true).0, "paused");
+        assert!(Machine::here().memory > 500_000_000, "{:?}", Machine::here());
+    }
+
+    #[cfg(unix)]
+    use std::os::unix::net::{UnixListener, UnixStream};
+    #[cfg(windows)]
+    use uds_windows::{UnixListener, UnixStream};
+
+    /// Un motore finto sul suo socket: risponde a pezzi, come quello vero.
+    fn fake(sock: &Path) -> std::thread::JoinHandle<String> {
+        use std::io::{Read, Write};
+        let l = UnixListener::bind(sock).unwrap();
+        std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let mut b = vec![0; 1 << 16];
+            let mut got = String::new();
+            while !got.contains("ciao\"}") {
+                let n = s.read(&mut b).unwrap();
+                got.push_str(&String::from_utf8_lossy(&b[..n]));
+            }
+            s.write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n").unwrap();
+            for (t, end) in [("pol", "null"), ("lo", "\"stop\"")] {
+                let line = format!("data: {{\"choices\":[{{\"delta\":{{\"content\":\"{t}\"}},\"finish_reason\":{end}}}]}}\n\n");
+                s.write_all(format!("{:x}\r\n{line}\r\n", line.len()).as_bytes()).unwrap();
+            }
+            s.write_all(b"0\r\n\r\n").unwrap();
+            got
+        })
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn domanda_e_risposta_sul_canale_privato() {
+        let dir = tempfile::tempdir().unwrap();
+        let sock = dir.path().join("ai.sock");
+        let t = fake(&sock);
+        let seen = Mutex::new(vec![]);
+        let r = talk(&sock, &serde_json::json!({ "q": "ciao" }), &|t: &str| seen.lock().unwrap().push(t.to_string())).await.unwrap();
+        assert_eq!((r.as_str(), seen.into_inner().unwrap()), ("pollo", vec!["pol".to_string(), "lo".into()]));
+        assert!(t.join().unwrap().starts_with("POST /v1/chat/completions"));
+    }
+
+    /// Il ponte che serve su Windows, provato ovunque: grandi quantità nei due versi, e la chiusura.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn ponte_tra_canale_e_tokio() {
+        let dir = tempfile::tempdir().unwrap();
+        let l = UnixListener::bind(dir.path().join("s")).unwrap();
+        let s = UnixStream::connect(dir.path().join("s")).unwrap();
+        let (mut other, _) = l.accept().unwrap();
+        let mut here = bridge(s.try_clone().unwrap(), s, |s: &UnixStream| drop(s.shutdown(std::net::Shutdown::Both)));
+        let echo = std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let mut b = vec![0; 300_000];
+            other.read_exact(&mut b).unwrap();
+            other.write_all(&b).unwrap();
+            // Chi ha chiamato se ne va: si deve sapere anche da questa parte.
+            assert_eq!(other.read(&mut b).unwrap(), 0);
+        });
+        let data: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
+        here.write_all(&data).await.unwrap();
+        let mut back = vec![0; data.len()];
+        here.read_exact(&mut back).await.unwrap();
+        assert!(back == data);
+        drop(here);
+        tokio::task::spawn_blocking(move || echo.join().unwrap()).await.unwrap();
+    }
+
+    /// Il motore vero, se è compilato: risponde sul suo socket e non apre porte.
+    /// Il modello è un file che non arriva mai, così il motore resta acceso senza averne uno.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn il_motore_non_ascolta_sulla_rete() {
+        let bin = Path::new(env!("CARGO_MANIFEST_DIR")).join("engine/shellhen-ai");
+        if !bin.exists() {
+            eprintln!("motore non compilato: prova saltata");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let model = dir.path().join("m.gguf");
+        assert!(std::process::Command::new("mkfifo").arg(&model).status().unwrap().success());
+        let mut e = power(&bin, &model).unwrap();
+        let sock = e.dir.join("ai.sock");
+        let mut code = 0;
+        for _ in 0..100 {
+            if let Ok(r) = request(&sock, "GET", "/health", "", &|_| {}).await {
+                code = r.0;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert_eq!(code, 503, "sta caricando");
+        // Il motore è figlio della guardia che lo tiene legato all'app.
+        let guard = e.child.id().unwrap().to_string();
+        let find = std::process::Command::new("pgrep").args(["-P", &guard, "-f", "shellhen-ai"]).output().unwrap();
+        let pid = String::from_utf8_lossy(&find.stdout).lines().next().expect("motore non trovato").to_string();
+        let open = std::process::Command::new("lsof").args(["-nP", "-a", "-p", &pid, "-i"]).output().unwrap();
+        assert!(open.stdout.is_empty(), "{}", String::from_utf8_lossy(&open.stdout));
+        // Anche fermo a metà del caricamento si spegne, quando l'app lo lascia.
+        e.leash = None;
+        tokio::time::timeout(Duration::from_secs(8), e.child.wait()).await.expect("motore ancora acceso").unwrap();
+        assert!(!std::process::Command::new("kill").args(["-0", &pid]).stderr(std::process::Stdio::null()).status().unwrap().success());
+    }
 
     #[test]
     fn blocchi_http() {
@@ -392,10 +655,10 @@ mod tests {
         let (a, d, u, h) = (ai.clone(), dir.path().to_path_buf(), url.clone(), sha.clone());
         let t = tokio::spawn(async move { a.download(&d, &u, size, &h).await });
         tokio::time::sleep(Duration::from_millis(500)).await;
-        assert_eq!(ai.status(dir.path(), true).phase, "loading");
+        assert_eq!(ai.status(dir.path(), true, &GOOD).phase, "loading");
         ai.pause();
         t.await.unwrap().unwrap();
-        let s = ai.status(dir.path(), true);
+        let s = ai.status(dir.path(), true, &GOOD);
         assert_eq!(s.phase, "paused");
         assert!(s.have > 0 && s.have < size, "{s:?}");
         ai.download(dir.path(), &url, size, &sha).await.unwrap();
@@ -404,10 +667,11 @@ mod tests {
         // Un file diverso da quello atteso non deve restare.
         ai.delete(dir.path()).await.unwrap();
         assert!(ai.download(dir.path(), &url, size, "0").await.is_err());
-        assert_eq!(ai.status(dir.path(), true).phase, "absent");
+        assert_eq!(ai.status(dir.path(), true, &GOOD).phase, "absent");
     }
 
     /// Con il motore e il modello veri: AI_MODELLI=cartella cargo test -- --ignored motore
+    #[cfg(unix)]
     #[tokio::test]
     #[ignore]
     async fn motore_vero() {

@@ -1,0 +1,33 @@
+@os
+system=Linux
+kernel=6.8.0-45-generic
+name=Ubuntu 24.04.1 LTS
+cpus=4
+@up
+93784.51 370112.40
+@load
+0.52 0.58 0.59 1/389 12345
+@cpu
+cpu  10132153 290696 3084719 46828483 16683 0 25195 0 175628 0
+@mem
+MemTotal:        8131640 kB
+MemFree:          322144 kB
+MemAvailable:    5213404 kB
+Buffers:          402084 kB
+Cached:          4312340 kB
+@net
+Inter-|   Receive                                                |  Transmit
+ face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
+    lo: 9372341   81292    0    0    0     0          0         0  9372341   81292    0    0    0     0       0          0
+  eth0: 1000000    7391    0    0    0     0          0         0  500000    5311    0    0    0     0       0          0
+docker0: 777777     100    0    0    0     0          0         0  888888     100    0    0    0     0       0          0
+@ps
+    812 root      1.4  0.8 dockerd
+  12345 www-data  0.7  2.1 nginx
+     44 root      0.0  0.0 kworker/0:1H-kblockd
+@df
+Filesystem     1024-blocks     Used Available Capacity Mounted on
+tmpfs               813164     1572    811592       1% /run
+/dev/sda1         40470732 21005336  19449012      52% /
+/dev/sdb1        103081248 98000000   1000000      99% /mnt/dati e copie
+overlay           40470732 21005336  19449012      52% /var/lib/docker/overlay2/abc/merged

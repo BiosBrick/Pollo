@@ -1,0 +1,12 @@
+@docker
+sito-web-1	running	Up 2 hours	nginx:1.27	com.docker.compose.config-hash=ab12,com.docker.compose.project.working_dir=/srv/sito,com.docker.compose.project=sito,com.docker.compose.service=web
+sito-db-1	exited	Exited (0) 3 days ago	postgres:16	com.docker.compose.project=sito,com.docker.compose.service=db
+prova	running	Up 5 minutes	alpine	
+@stats
+sito-web-1	0.12%	7.5MiB / 1.94GiB
+prova	0.00%	388KiB / 1.94GiB
+@podman
+cache	running	Up 10 minutes	docker.io/library/redis:7	io.podman.compose.project=altro,io.podman.compose.version=1.0.6
+web	exited	Exited (0) 5 hours ago	docker.io/library/nginx:latest	maintainer=NGINX Docker Maintainers <docker-maint@nginx.com>
+@stats
+cache	--	3.092MB / 16.7GB

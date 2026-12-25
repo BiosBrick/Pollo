@@ -1,0 +1,9 @@
+[remmina]
+name=Nodo
+group=Casa/Rack
+protocol=SSH
+server=[2001:db8::5]:2200
+username=anna
+password=bm9uIGxlZ2dlcm1p
+ssh_privatekey=/chiavi/che/non/esiste
+ssh_tunnel_enabled=0

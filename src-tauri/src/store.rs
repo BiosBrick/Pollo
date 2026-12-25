@@ -1,16 +1,19 @@
-//! Sessioni salvate (JSON) e segreti (portachiavi del sistema operativo).
+//! Sessioni salvate (JSON). I segreti passano da `secrets.rs`.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::disk;
+use crate::proxy::Proxy;
 use crate::ssh::{err, Res};
 use crate::tunnel::TunnelSpec;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Session {
-    /// "ssh" (anche se vuoto), "telnet", "serial", "vnc" oppure "rdp"
+    /// "ssh" (anche se vuoto), "telnet", "serial", "vnc", "rdp", "s3", "webdav" oppure "ftp"
     pub protocol: String,
     /// Vuoto per le connessioni rapide non salvate.
     pub id: String,
@@ -19,19 +22,53 @@ pub struct Session {
     pub host: String,
     pub port: u16,
     pub user: String,
-    /// "auto", "password" oppure "key"
+    /// "auto", "password", "key" oppure "agent"
     pub auth: String,
     pub key_path: String,
-    /// Id della sessione da usare come jump host.
+    /// Certificato OpenSSH della chiave; vuoto = quello accanto al file, se c'è.
+    pub certificate: String,
+    /// Agent da usare: vuoto = il primo che ha chiavi, "none" = nessuno, oppure il suo percorso.
+    pub agent: String,
+    /// Impronta dell'unica chiave dell'agent da offrire.
+    pub agent_key: String,
+    /// Id di un'identità: utente e accesso sono i suoi. Vuoto = quelli scritti qui, "folder" = come la cartella.
+    pub identity: String,
+    /// Id della sessione da usare come jump host; vuoto = come la cartella, "none" = nessuno.
     pub jump: String,
+    /// Vale per il primo salto: dietro un jump host non serve.
+    pub proxy: Proxy,
+    /// Accetta anche i metodi vecchi e deboli. Solo per questa connessione.
+    pub legacy: bool,
+    /// Segue il file di configurazione di OpenSSH.
+    pub linked: bool,
+    /// Id del catalogo di squadra da cui arriva; vuoto = è di questo computer.
+    pub team: String,
     pub tunnels: Vec<TunnelSpec>,
     pub x11: bool,
     pub agent_forward: bool,
+    /// Secondi tra un controllo della linea e l'altro; 0 = predefinito.
+    pub keepalive: u32,
+    /// Protezione di S3, WebDAV e FTP: "" = TLS, "implicit" = TLS dal primo byte (solo FTP), "none" = in chiaro.
+    pub tls: String,
+    /// Cartella di partenza di un luogo di soli file; per S3 comincia dal contenitore (bucket).
+    pub base: String,
+    /// Regione di S3; vuota = ricavata dall'indirizzo.
+    pub region: String,
     /// Velocità della porta seriale (il percorso è in `host`).
     pub baud: u32,
+    /// Da 5 a 8; zero (sessioni vecchie) vale 8.
+    pub data_bits: u8,
+    /// "" (nessuna), "even" oppure "odd"
+    pub parity: String,
+    /// 1 (anche se zero) oppure 2
+    pub stop_bits: u8,
+    /// Controllo di flusso: "" (nessuno), "xonxoff" oppure "rtscts"
+    pub flow: String,
+    /// Millisecondi di pausa tra le righe incollate.
+    pub paste_delay: u32,
     // Catalogo
     pub tags: Vec<String>,
-    /// "", "dev", "test" oppure "prod"
+    /// "" (come la cartella), "none", "dev", "test" oppure "prod"
     pub env: String,
     pub favorite: bool,
     pub notes: String,
@@ -39,12 +76,75 @@ pub struct Session {
     pub start_command: String,
     /// "terminal" (anche se vuoto), "files" oppure "server"
     pub open_with: String,
+    /// Schema di colori del terminale; vuoto = quello delle impostazioni.
+    pub scheme: String,
+    /// Tipo di terminale dichiarato al server; vuoto = "xterm-256color".
+    pub term_type: String,
+    /// Variabili d'ambiente, una per voce: "NOME=valore".
+    pub env_vars: Vec<String>,
+    /// Registro automatico: "" segue la cartella, "on" sempre, "off" mai.
+    pub log: String,
+    /// "off" non conserva le versioni precedenti dei file cambiati su questo server.
+    pub versions: String,
+    /// Cronologia dei comandi: "" come le impostazioni, "on" oppure "off".
+    pub history: String,
+    /// Il terminale continua sul server quando cade la linea (serve tmux).
+    pub keep: bool,
+    // Desktop remoto
+    /// "" si apre nella scheda, "system" con il programma del sistema.
+    pub viewer: String,
+    /// Disposizione dei tasti, come la numera Windows ("00000410"); vuota = si scrive con la tastiera di qui.
+    pub keyboard: String,
+    /// Il programma del sistema può scambiare gli appunti con il server.
+    pub share_clipboard: bool,
 }
 
 impl Session {
     pub fn is_ssh(&self) -> bool {
         self.protocol.is_empty() || self.protocol == "ssh"
     }
+
+    /// Un luogo di soli file, senza terminale.
+    pub fn is_place(&self) -> bool {
+        matches!(self.protocol.as_str(), "s3" | "webdav" | "ftp")
+    }
+
+    /// La apre il motore, che sa passare anche da un proxy.
+    pub fn is_ours(&self) -> bool {
+        self.is_ssh() || self.is_place()
+    }
+
+    /// Nome, cartella e indirizzo arrivano da fuori: qui non si cambiano.
+    pub fn fixed(&self) -> bool {
+        self.linked || !self.team.is_empty()
+    }
+
+    /// Lo stesso indirizzo di prima. La strada per arrivarci conta quanto l'indirizzo: per decidere
+    /// di una password vale [`crate::identity::Shared::places`].
+    pub fn same_place(&self, o: &Session) -> bool {
+        let kind = |s: &Session| if s.is_ssh() { String::new() } else { s.protocol.clone() };
+        kind(self) == kind(o) && self.host.eq_ignore_ascii_case(&o.host) && self.port == o.port
+    }
+
+    /// Il nome del suo segreto: quello di un'identità è uno solo per tutti.
+    /// Vale per una connessione passata da [`crate::identity::Shared::dress`].
+    pub fn secret_id(&self) -> String {
+        if self.identity.is_empty() { self.id.clone() } else { crate::identity::secret_id(&self.identity) }
+    }
+
+    pub fn terminal(&self) -> &str {
+        if self.term_type.is_empty() { "xterm-256color" } else { &self.term_type }
+    }
+}
+
+/// "NOME=valore" con un nome che ogni shell accetta. Vale anche per ciò che arriva da un
+/// file: in un comando una voce diversa sarebbe un'opzione, non una variabile.
+pub fn is_var(text: &str) -> bool {
+    text.split_once('=').is_some_and(|(name, value)| {
+        name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            && !value.contains(['\n', '\r', '\0'])
+    })
 }
 
 pub fn dir() -> Res<PathBuf> {
@@ -64,34 +164,7 @@ pub fn load(path: &Path) -> Res<Vec<Session>> {
 }
 
 pub fn save(path: &Path, sessions: &[Session]) -> Res<()> {
-    write(path, &serde_json::to_vec_pretty(sessions).map_err(err)?)
-}
-
-/// Scrittura atomica: un'interruzione non lascia file a metà.
-pub fn write(path: &Path, data: &[u8]) -> Res<()> {
-    std::fs::create_dir_all(path.parent().ok_or("Percorso non valido")?).map_err(err)?;
-    let tmp = path.with_extension("tmp");
-    // Può contenere comandi e indirizzi: lo legge solo chi l'ha creato.
-    let _ = std::fs::remove_file(&tmp);
-    let mut o = std::fs::OpenOptions::new();
-    o.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-    std::io::Write::write_all(&mut o.open(&tmp).map_err(err)?, data).map_err(err)?;
-    std::fs::rename(&tmp, path).map_err(err)
-}
-
-/// Aggiunge sessioni esportate altrove, con nuovi id e jump host coerenti.
-pub fn merge(all: &mut Vec<Session>, mut new: Vec<Session>) -> usize {
-    let ids: std::collections::HashMap<String, String> =
-        new.iter().map(|s| (s.id.clone(), uuid::Uuid::new_v4().to_string())).collect();
-    for s in &mut new {
-        s.id = ids[&s.id].clone();
-        s.jump = ids.get(&s.jump).cloned().unwrap_or_default();
-    }
-    let n = new.len();
-    all.extend(new);
-    n
+    disk::write(path, &serde_json::to_vec_pretty(sessions).map_err(err)?)
 }
 
 /// Catena di sessioni dal primo jump host alla destinazione.
@@ -114,113 +187,56 @@ pub fn chain(target: Session, all: &[Session]) -> Res<Vec<Session>> {
     }
 }
 
-fn entry(id: &str) -> Res<keyring::Entry> {
-    keyring::Entry::new("Shellhen", id).map_err(err)
-}
+// ---- connessioni eliminate ----
 
-pub fn secret(id: &str) -> Option<String> {
-    if id.is_empty() {
-        return None;
-    }
-    entry(id).ok()?.get_password().ok()
-}
-
-pub fn set_secret(id: &str, value: &str) -> Res<()> {
-    entry(id)?.set_password(value).map_err(|e| format!("Portachiavi: {e}"))
-}
-
-pub fn delete_secret(id: &str) -> Res<()> {
-    match entry(id)?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(e) => Err(format!("Portachiavi: {e}")),
+/// Di queste resta da togliere ciò che si conserva qui. Sta sul disco: l'app può chiudersi prima.
+fn removed(dir: &Path) -> Res<BTreeSet<String>> {
+    match std::fs::read(dir.join("removed.json")) {
+        Ok(b) => serde_json::from_slice(&b).map_err(err),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Default::default()),
+        Err(e) => Err(err(e)),
     }
 }
 
-/// Legge gli host di un `ssh_config`. Ignora i modelli con caratteri jolly,
-/// `Match` e `Include`.
-pub fn parse_ssh_config(text: &str, default_user: &str) -> Vec<Session> {
-    let mut out: Vec<Session> = vec![];
-    let mut current: Vec<usize> = vec![];
-    for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
+fn write_removed(dir: &Path, ids: &BTreeSet<String>) -> Res<()> {
+    disk::write(&dir.join("removed.json"), &serde_json::to_vec(ids).map_err(err)?)
+}
+
+/// Prima di togliere delle connessioni dal catalogo. Si chiama tenendo [`crate::backup::lock`].
+pub fn removing(dir: &Path, ids: &[String]) -> Res<()> {
+    // Un elenco rovinato non deve impedire di eliminare.
+    let mut all = removed(dir).unwrap_or_default();
+    all.extend(ids.iter().filter(|id| !id.is_empty()).cloned());
+    write_removed(dir, &all)
+}
+
+/// Fa dimenticare a `forget` le connessioni eliminate che sceglie `pick`. Quelle tornate nel
+/// catalogo restano; ciò che non riesce si riprova al prossimo avvio, o quando si sblocca la cassaforte.
+pub fn sweep(dir: &Path, pick: impl Fn(&str) -> bool, forget: impl Fn(&str) -> Res<()>) -> Res<()> {
+    let gone: Vec<String> = {
+        let _guard = crate::backup::lock(dir)?;
+        let mut left = removed(dir)?;
+        if left.is_empty() {
+            return Ok(());
+        }
+        let all = load(&dir.join("sessions.json"))?;
+        let gone = left.iter().filter(|id| pick(id) && !all.iter().any(|s| s.id == **id)).cloned().collect();
+        left.retain(|id| !all.iter().any(|s| s.id == *id));
+        write_removed(dir, &left)?;
+        gone
+    };
+    let mut result = Ok(());
+    for id in gone {
+        if let Err(e) = forget(&id) {
+            result = Err(e);
             continue;
         }
-        let Some(i) = line.find(|c: char| c.is_whitespace() || c == '=') else { continue };
-        let key = line[..i].to_lowercase();
-        let value = line[i..].trim_start_matches(|c: char| c.is_whitespace() || c == '=').trim();
-        let unquoted = value.trim_matches('"').to_string();
-        match key.as_str() {
-            "host" => {
-                current.clear();
-                for name in value.split_whitespace().filter(|n| !n.contains(['*', '?', '!'])) {
-                    current.push(out.len());
-                    out.push(Session {
-                        id: uuid::Uuid::new_v4().to_string(),
-                        name: name.into(),
-                        folder: "ssh_config".into(),
-                        host: name.into(),
-                        port: 22,
-                        user: default_user.into(),
-                        auth: "auto".into(),
-                        ..Default::default()
-                    });
-                }
-            }
-            "match" => current.clear(),
-            _ => {
-                for &i in &current {
-                    let s = &mut out[i];
-                    match key.as_str() {
-                        "hostname" => s.host = unquoted.replace("%h", &s.name),
-                        "user" => s.user = unquoted.clone(),
-                        "port" => s.port = unquoted.parse().unwrap_or(22),
-                        "identityfile" if s.key_path.is_empty() => {
-                            s.key_path = unquoted.clone();
-                            s.auth = "key".into();
-                        }
-                        "forwardx11" => s.x11 = unquoted.eq_ignore_ascii_case("yes"),
-                        "forwardagent" => s.agent_forward = unquoted.eq_ignore_ascii_case("yes"),
-                        // Per ora il nome: risolto in id più sotto.
-                        "proxyjump" if unquoted != "none" => s.jump = unquoted.clone(),
-                        _ => {}
-                    }
-                }
-            }
-        }
+        let _guard = crate::backup::lock(dir)?;
+        let mut left = removed(dir)?;
+        left.remove(&id);
+        write_removed(dir, &left)?;
     }
-    let ids: Vec<(String, String)> = out.iter().map(|s| (s.name.clone(), s.id.clone())).collect();
-    let mut extra: Vec<Session> = vec![];
-    for s in out.iter_mut().filter(|s| !s.jump.is_empty()) {
-        let spec = std::mem::take(&mut s.jump);
-        if let Some((_, id)) = ids.iter().find(|(n, _)| *n == spec) {
-            s.jump = id.clone();
-        } else if let Some(x) = extra.iter().find(|x| x.name == spec) {
-            s.jump = x.id.clone();
-        } else if !spec.contains(',') {
-            let (user, rest) = spec.split_once('@').unwrap_or((default_user, &spec));
-            let (host, port) = match rest.rsplit_once(':') {
-                Some((h, p)) => (h, p.parse().unwrap_or(22)),
-                None => (rest, 22),
-            };
-            let id = uuid::Uuid::new_v4().to_string();
-            extra.push(Session {
-                id: id.clone(),
-                name: spec.clone(),
-                folder: "ssh_config".into(),
-                host: host.into(),
-                port,
-                user: user.into(),
-                auth: "auto".into(),
-                ..Default::default()
-            });
-            s.jump = id;
-        } else {
-            s.name = format!("{} (jump multipli da configurare)", s.name);
-        }
-    }
-    out.extend(extra);
-    out
+    result
 }
 
 #[cfg(test)]
@@ -228,20 +244,39 @@ mod tests {
     use super::*;
 
     #[test]
-    fn importa_ssh_config() {
-        let v = parse_ssh_config(
-            "Host *\n User x\nHost web db\n HostName=%h.example.com\n Port 2222\n ProxyJump bast\n\
-             Host bast\n User root\n IdentityFile \"~/.ssh/k 1\"\nHost z\n ProxyJump joe@j.it:99\n",
-            "me",
-        );
-        assert_eq!(v.len(), 5);
-        assert_eq!((v[0].host.as_str(), v[0].port, v[0].user.as_str()), ("web.example.com", 2222, "me"));
-        assert_eq!(v[1].jump, v[2].id);
-        assert_eq!((v[2].auth.as_str(), v[2].key_path.as_str()), ("key", "~/.ssh/k 1"));
-        assert_eq!((v[4].user.as_str(), v[4].host.as_str(), v[4].port), ("joe", "j.it", 99));
-        assert_eq!(v[3].jump, v[4].id);
-        let c = chain(v[1].clone(), &v).unwrap();
-        assert_eq!(c[0].name, "bast");
+    fn importate_senza_avvio_ne_metodi_vecchi() {
+        let t = TunnelSpec { auto_start: true, ..Default::default() };
+        let mut all = vec![];
+        let session = Session { host: "h".into(), port: 22, tunnels: vec![t], legacy: true, linked: true, team: "t".into(), share_clipboard: true, viewer: "system".into(), history: "on".into(), log: "on".into(), versions: "off".into(), ..Default::default() };
+        crate::import::apply(&mut all, vec![crate::import::Pick { session, into: None }], &crate::identity::Shared::of(&Default::default(), &Default::default())).unwrap();
+        assert!(!all[0].tunnels[0].auto_start && !all[0].legacy && !all[0].fixed());
+        assert!(!all[0].share_clipboard && all[0].viewer.is_empty());
+        assert_eq!([&all[0].history, &all[0].log, &all[0].versions], ["", "", ""]);
+    }
+
+    #[test]
+    fn cio_che_resta_di_una_connessione_eliminata_se_ne_va_al_prossimo_avvio() {
+        let d = tempfile::tempdir().unwrap();
+        let key = || Ok([7; 32]);
+        let drop_all = |id: &str| crate::checkup::forget(d.path(), id);
+        for id in ["resta", "tolta", "tornata"] {
+            crate::checkup::save(d.path(), id, 1, &serde_json::json!({}), key).unwrap();
+        }
+        let one = |id: &str| Session { id: id.into(), ..Default::default() };
+        // Eliminate, poi l'app si chiude prima di aver tolto il resto; una torna con Annulla.
+        removing(d.path(), &["tolta".into(), "tornata".into()]).unwrap();
+        // Con un catalogo illeggibile non si tocca nulla.
+        std::fs::write(d.path().join("sessions.json"), "{rotto").unwrap();
+        assert!(sweep(d.path(), |_| true, drop_all).is_err());
+        save(&d.path().join("sessions.json"), &[one("resta"), one("tornata")]).unwrap();
+        assert!(sweep(d.path(), |_| true, |_| Err("portachiavi chiuso".into())).is_err());
+        assert_eq!(crate::checkup::list(d.path()).unwrap().len(), 3);
+        sweep(d.path(), |id| id == "altra", |_| panic!("non chiesta")).unwrap();
+        sweep(d.path(), |_| true, drop_all).unwrap();
+        assert_eq!(crate::checkup::list(d.path()).unwrap().into_keys().collect::<Vec<_>>(), ["resta", "tornata"]);
+        // Fatto una volta, non c'è altro da togliere.
+        sweep(d.path(), |_| true, |_| panic!("già fatto")).unwrap();
+        assert!(removed(d.path()).unwrap().is_empty());
     }
 
     #[test]
@@ -258,6 +293,11 @@ mod tests {
         assert!(load(&f).unwrap().is_empty());
         save(&f, &[Session { name: "a".into(), ..Default::default() }]).unwrap();
         assert_eq!(load(&f).unwrap()[0].name, "a");
+        // I cataloghi delle versioni precedenti non hanno le voci nuove.
+        assert_eq!(load(&f).unwrap()[0].terminal(), "xterm-256color");
+        std::fs::write(&f, r#"[{"name":"b","termType":"vt100","envVars":["A=1"]}]"#).unwrap();
+        let b = &load(&f).unwrap()[0];
+        assert_eq!((b.terminal(), b.env_vars[0].as_str()), ("vt100", "A=1"));
         std::fs::write(&f, "{rotto").unwrap();
         assert!(load(&f).is_err());
     }

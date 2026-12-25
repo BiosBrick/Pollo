@@ -1,0 +1,6 @@
+@launchd
+PID	Status	Label
+-	0	com.apple.SafariHistoryServiceAgent
+1261	0	com.apple.progressd
+-	78	com.example.guasto
+893	-9	com.apple.cloudphotod

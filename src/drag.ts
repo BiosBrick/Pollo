@@ -2,6 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { Entry } from "./api";
 import { transfer } from "./files";
+import { indexOf } from "./rows";
 import { fail, h, toast } from "./ui";
 import { tr } from "./i18n";
 
@@ -9,8 +10,7 @@ import { tr } from "./i18n";
 export function folderAt(list: HTMLElement, entries: Entry[], x: number, y: number): { folder: Entry | null } | null {
   const at = document.elementFromPoint(x, y);
   if (!at || !list.contains(at)) return null;
-  const row = at.closest(".row");
-  const e = row && entries[[...list.children].indexOf(row)];
+  const e = entries[indexOf(at.closest(".row"))];
   return { folder: e?.isDir ? e : null };
 }
 
@@ -19,7 +19,7 @@ export function mark(list: HTMLElement, entries: Entry[], x?: number, y?: number
   const to = x === undefined || y === undefined ? null : folderAt(list, entries, x, y);
   list.classList.toggle("target", !!to && !to.folder);
   const i = to?.folder ? entries.indexOf(to.folder) : -1;
-  [...list.children].forEach((r, n) => r.classList.toggle("into", n === i));
+  for (const r of list.children) r.classList.toggle("into", i >= 0 && indexOf(r) === i);
   if (!to) return;
   const box = list.getBoundingClientRect();
   if (y! < box.top + 24) list.scrollTop -= 12;
@@ -37,8 +37,9 @@ export const isOwnCopy = (paths: string[]) => !!root && paths.some((p) => p.star
 async function copy(connId: string, items: Entry[]): Promise<string[] | null> {
   const dir = await invoke<{ root: string; dir: string }>("drag_dir");
   root = dir.root;
-  const ok = await transfer(connId, false, items.map((e) => e.path), dir.dir, true);
-  return ok ? items.map((e) => `${dir.dir}/${e.name}`) : null;
+  // I nomi veri possono essere diversi da quelli del server.
+  const r = await transfer(connId, false, items.map((e) => e.path), dir.dir, true);
+  return r?.saved.length ? r.saved : null;
 }
 
 /** I percorsi locali da consegnare. I file del server vanno prima scaricati. */
@@ -61,7 +62,8 @@ interface Source {
   begin(): Entry[];
   /** Presente se i file sono su un server. */
   connId?: string;
-  over?(x: number, y: number): void;
+  /** Restituisce dove finirebbero rilasciandoli lì, da mostrare accanto al puntatore. */
+  over?(x: number, y: number): string | undefined;
   drop?(x: number, y: number): void;
   clear?(): void;
 }
@@ -112,12 +114,14 @@ export function dragEntries(start: PointerEvent, src: Source) {
       document.body.append(ghost);
     }
     outside = ev.clientX < 0 || ev.clientY < 0 || ev.clientX >= innerWidth || ev.clientY >= innerHeight;
+    const to = outside ? undefined : src.over?.(ev.clientX, ev.clientY);
+    if (!outside && src.over) ghost.textContent = to ? `${name()} → ${to}` : name();
     ghost.style.left = `${Math.max(4, Math.min(ev.clientX + 12, innerWidth - ghost.offsetWidth - 4))}px`;
     ghost.style.top = `${Math.max(4, Math.min(ev.clientY + 8, innerHeight - ghost.offsetHeight - 4))}px`;
     if (outside) {
       src.clear?.();
       void leave();
-    } else src.over?.(ev.clientX, ev.clientY);
+    }
   };
   const up = (ev: PointerEvent) => {
     const drop = !!ghost && !outside;

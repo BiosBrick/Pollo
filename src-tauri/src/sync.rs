@@ -6,10 +6,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use russh_sftp::client::SftpSession;
-use russh_sftp::protocol::FileAttributes;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-use crate::files::{ensure_dir, join, safe_name, Job, Progress};
+use crate::disk::local_name;
+use crate::files::{join, read_dirs, safe_name, whole, Report};
+use crate::put::{mark, Done, Goal, How, Putter, Src, DRAFT};
+use crate::queue::{Answer, Control, Flow, Job, Tell, Transfer};
 use crate::ssh::{err, Conn, Res};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -26,9 +28,12 @@ type Tree = BTreeMap<String, Meta>;
 pub struct Change {
     pub path: String,
     /// "new", "changed", "older" se la copia di destinazione è più recente,
-    /// "link" se a destinazione c'è un link simbolico, che non va sovrascritto
+    /// "link" se a destinazione c'è un link simbolico, che non va sovrascritto,
+    /// "clash" se per questo disco il nome è già di un altro file (maiuscole, accenti)
     pub kind: &'static str,
     pub size: u64,
+    /// Dimensione e data di quello a destinazione, se c'è.
+    pub was: Option<(u64, u64)>,
 }
 
 #[derive(Serialize)]
@@ -37,12 +42,28 @@ pub struct Plan {
     pub same: usize,
     /// File presenti solo nella destinazione: vengono lasciati dove sono.
     pub extra: usize,
+    /// Nomi del server impossibili su questo computer.
+    pub impossible: usize,
+}
+
+#[derive(Deserialize, Clone)]
+pub struct Pick {
+    pub path: String,
+    /// Nel confronto non c'era a destinazione: se ora c'è, non si tocca.
+    pub new: bool,
+    /// [`Change::was`]: se a destinazione non è più così, non si tocca.
+    pub was: Option<(u64, u64)>,
 }
 
 const MAX_FILES: usize = 100_000;
 
 fn secs(t: SystemTime) -> u64 {
     t.duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// Dimensione e data con cui si confronta un file di questo computer.
+pub(crate) fn seen(m: &std::fs::Metadata) -> (u64, u64) {
+    (m.len(), m.modified().map(secs).unwrap_or(0))
 }
 
 fn check(cancel: &AtomicBool, count: usize) -> Res<()> {
@@ -68,15 +89,15 @@ fn local_tree(root: &Path, skip: &HashSet<String>, cancel: &AtomicBool) -> Res<T
             check(cancel, out.len())?;
             let e = e.map_err(err)?;
             let name = e.file_name().to_string_lossy().into_owned();
-            if skip.contains(&name) {
+            if skip.contains(&name) || name.starts_with(DRAFT) {
                 continue;
             }
             let meta = e.path().symlink_metadata().map_err(err)?;
             if meta.is_dir() {
                 stack.push((e.path(), child(&rel, &name)));
             } else if meta.is_file() {
-                let mtime = meta.modified().map(secs).unwrap_or(0);
-                out.insert(child(&rel, &name), Meta { size: meta.len(), mtime, link: false });
+                let (size, mtime) = seen(&meta);
+                out.insert(child(&rel, &name), Meta { size, mtime, link: false });
             } else {
                 out.insert(child(&rel, &name), Meta { size: 0, mtime: 0, link: true });
             }
@@ -85,31 +106,43 @@ fn local_tree(root: &Path, skip: &HashSet<String>, cancel: &AtomicBool) -> Res<T
     Ok(out)
 }
 
-async fn remote_tree(sftp: &SftpSession, root: &str, skip: &HashSet<String>, cancel: &AtomicBool) -> Res<Tree> {
+async fn remote_tree(sftp: &SftpSession, root: &str, skip: &HashSet<String>, cancel: &AtomicBool) -> Res<(Tree, usize)> {
+    let mut impossible = 0;
     let mut out = Tree::new();
-    let mut stack = vec![(root.to_string(), String::new())];
-    while let Some((dir, rel)) = stack.pop() {
-        for e in sftp.read_dir(dir.as_str()).await.map_err(|e| format!("{dir}: {e}"))? {
-            check(cancel, out.len())?;
-            let name = e.file_name().to_string_lossy().into_owned();
-            if !safe_name(&name) || skip.contains(&name) {
-                continue;
-            }
-            let meta = e.metadata();
-            if meta.is_dir() {
-                stack.push((join(&dir, &name), child(&rel, &name)));
-            } else if meta.is_regular() {
-                out.insert(child(&rel, &name), Meta { size: meta.len(), mtime: meta.mtime.unwrap_or(0) as u64, link: false });
-            } else {
-                out.insert(child(&rel, &name), Meta { size: 0, mtime: 0, link: true });
+    let mut level = vec![(root.to_string(), String::new())];
+    while !level.is_empty() {
+        // Le cartelle si leggono a gruppi: su una linea lenta costano quanto una.
+        let some = level.split_off(level.len().saturating_sub(8));
+        let found = read_dirs(sftp, some.iter().map(|d| d.0.as_str()).collect()).await;
+        let list = some.into_iter().zip(found);
+        for ((dir, rel), list) in list {
+            for e in list.map_err(|e| format!("{dir}: {e}"))? {
+                check(cancel, out.len())?;
+                let name = e.file_name().to_string_lossy().into_owned();
+                if name == "." || name == ".." || skip.contains(&name) || name.starts_with(DRAFT) {
+                    continue;
+                }
+                if !safe_name(&name) || local_name(&name) != name {
+                    impossible += 1;
+                    continue;
+                }
+                let meta = e.metadata();
+                if meta.is_dir() {
+                    level.push((join(&dir, &name), child(&rel, &name)));
+                } else if meta.is_regular() {
+                    out.insert(child(&rel, &name), Meta { size: meta.len(), mtime: meta.mtime.unwrap_or(0) as u64, link: false });
+                } else {
+                    out.insert(child(&rel, &name), Meta { size: 0, mtime: 0, link: true });
+                }
             }
         }
     }
-    Ok(out)
+    Ok((out, impossible))
 }
 
-fn compare(from: &Tree, to: &Tree) -> Plan {
-    let mut plan = Plan { changes: vec![], same: 0, extra: to.iter().filter(|(k, m)| !m.link && !from.contains_key(*k)).count() };
+/// `stamps`: a destinazione un file copiato tiene la sua data; altrimenti ha quella della copia.
+fn compare(from: &Tree, to: &Tree, stamps: bool) -> Plan {
+    let mut plan = Plan { changes: vec![], same: 0, impossible: 0, extra: to.iter().filter(|(k, m)| !m.link && !from.contains_key(*k)).count() };
     // Il percorso stesso o una delle cartelle che lo contengono.
     let through_link = |path: &str| {
         to.get(path).is_some_and(|m| m.link)
@@ -120,30 +153,39 @@ fn compare(from: &Tree, to: &Tree) -> Plan {
         let kind = match to.get(path) {
             _ if through_link(path) => "link",
             None => "new",
-            Some(b) if a.size == b.size && a.mtime.abs_diff(b.mtime) <= 2 => {
+            Some(b) if a.size == b.size && (a.mtime.abs_diff(b.mtime) <= 2 || !stamps && b.mtime > a.mtime) => {
                 plan.same += 1;
                 continue;
             }
             Some(b) if b.mtime > a.mtime + 2 => "older",
             Some(_) => "changed",
         };
-        plan.changes.push(Change { path: path.clone(), kind, size: a.size });
+        plan.changes.push(Change { path: path.clone(), kind, size: a.size, was: to.get(path).filter(|m| !m.link).map(|m| (m.size, m.mtime)) });
     }
     plan
 }
 
 pub async fn plan(conn: &Conn, local: &str, remote: &str, up: bool, skip: Vec<String>, cancel: &AtomicBool) -> Res<Plan> {
     let skip: HashSet<String> = skip.into_iter().collect();
-    let theirs = remote_tree(conn.sftp().await?, remote, &skip, cancel).await?;
+    let (theirs, impossible) = remote_tree(conn.sftp().await?, remote, &skip, cancel).await?;
     let ours = tokio::task::block_in_place(|| local_tree(Path::new(local), &skip, cancel))?;
-    Ok(if up { compare(&ours, &theirs) } else { compare(&theirs, &ours) })
+    let stamps = conn.place.as_ref().is_none_or(|c| c.dates);
+    let mut plan = if up { compare(&ours, &theirs, stamps) } else { compare(&theirs, &ours, true) };
+    if !up {
+        for c in plan.changes.iter_mut().filter(|c| c.kind == "new") {
+            if Path::new(local).join(&c.path).symlink_metadata().is_ok() {
+                c.kind = "clash";
+            }
+        }
+    }
+    Ok(Plan { impossible, ..plan })
 }
 
 /// Percorso locale di un file relativo, senza uscire da `root` né attraversare link.
-fn inside(root: &Path, rel: &str) -> Res<PathBuf> {
+pub(crate) fn inside(root: &Path, rel: &str) -> Res<PathBuf> {
     let mut path = root.to_path_buf();
     for part in rel.split('/') {
-        if !safe_name(part) {
+        if !safe_name(part) || local_name(part) != part {
             return Err(format!("Percorso non valido: {rel}"));
         }
         path.push(part);
@@ -154,109 +196,24 @@ fn inside(root: &Path, rel: &str) -> Res<PathBuf> {
     Ok(path)
 }
 
-async fn remote_meta(sftp: &SftpSession, path: &str) -> Res<Meta> {
-    let m = sftp.metadata(path).await.map_err(err)?;
-    Ok(Meta { size: m.len(), mtime: m.mtime.unwrap_or(0) as u64, link: false })
-}
-
-fn local_meta(path: &Path) -> Res<Meta> {
-    let m = std::fs::metadata(path).map_err(err)?;
-    Ok(Meta { size: m.len(), mtime: m.modified().map(secs).unwrap_or(0), link: false })
-}
-
-/// Scrivere su un link cambierebbe un file fuori dalla cartella scelta.
-async fn no_link(sftp: &SftpSession, path: &str) -> Res<()> {
-    match sftp.symlink_metadata(path).await {
-        Ok(m) if m.is_symlink() => Err(format!("{path} è un link simbolico")),
-        // Se non esiste ancora va bene.
-        _ => Ok(()),
-    }
-}
-
 /// Copia i file scelti, sostituendo quelli esistenti. Non elimina mai nulla.
 /// L'orario viene conservato, così il confronto successivo li vede uguali.
-pub async fn run(
-    conn: &Conn,
-    local: &str,
-    remote: &str,
-    up: bool,
-    paths: &[String],
-    cancel: &AtomicBool,
-    report: &(dyn Fn(Progress) + Send + Sync),
-) -> Res<Progress> {
-    let sftp = conn.sftp().await?;
-    let mut job = Job::new(cancel, report);
-    let mut files = vec![];
-    for rel in paths {
-        let here = inside(Path::new(local), rel)?;
-        let there = join(remote, rel);
-        let meta = if up { local_meta(&here)? } else { remote_meta(sftp, &there).await? };
-        job.p.total += meta.size;
-        files.push((rel, here, there, meta.mtime));
-    }
-    let mut made = HashSet::new();
-    for (rel, here, there, mtime) in files {
-        job.p.file = rel.clone();
-        let result = async {
-            if up {
-                let mut dir = remote.to_string();
-                for part in rel.split('/').rev().skip(1).collect::<Vec<_>>().into_iter().rev() {
-                    dir = join(&dir, part);
-                    if made.insert(dir.clone()) {
-                        no_link(sftp, &dir).await?;
-                        ensure_dir(sftp, &dir).await?;
-                    }
-                }
-                no_link(sftp, &there).await?;
-                let mut r = tokio::fs::File::open(&here).await.map_err(err)?;
-                let mut w = sftp.create(there.as_str()).await.map_err(err)?;
-                job.copy(&mut r, &mut w).await?;
-                w.close().await.map_err(err)?;
-                let t = Some(mtime as u32);
-                // Se il server non lo permette il file è comunque copiato.
-                let _ = sftp.set_metadata(there.as_str(), FileAttributes { atime: t, mtime: t, ..Default::default() }).await;
-            } else {
-                if let Some(dir) = here.parent() {
-                    tokio::fs::create_dir_all(dir).await.map_err(err)?;
-                }
-                let mut name = here.clone().into_os_string();
-                name.push(".part");
-                let part = PathBuf::from(name);
-                let copied = async {
-                    let mut r = sftp.open(there.as_str()).await.map_err(err)?;
-                    let mut w = tokio::fs::File::create(&part).await.map_err(err)?;
-                    job.copy(&mut r, &mut w).await?;
-                    tokio::io::AsyncWriteExt::flush(&mut w).await.map_err(err)?;
-                    let w = w.into_std().await;
-                    let _ = w.set_modified(UNIX_EPOCH + Duration::from_secs(mtime));
-                    drop(w);
-                    tokio::fs::rename(&part, &here).await.map_err(err)
-                }
-                .await;
-                if copied.is_err() {
-                    let _ = tokio::fs::remove_file(&part).await;
-                }
-                copied?;
-            }
-            Ok(())
-        }
-        .await;
-        result.map_err(|e: String| format!("{rel}: {e}"))?;
-    }
-    report(job.p.clone());
-    Ok(job.p)
+#[allow(clippy::too_many_arguments)]
+pub async fn run(conn: &Conn, local: &str, remote: &str, up: bool, picks: &[Pick], direct: &[String], cancel: &AtomicBool, tell: &Tell<'_>) -> Res<Report> {
+    let answer = Answer { direct: direct.into(), ..Default::default() };
+    whole(Transfer::sync(local.into(), remote.into(), up, picks.into(), true), conn, answer, cancel, tell).await
 }
 
 // ---- editor esterno ----
 
 #[derive(Serialize, Clone)]
 pub struct EditEvent {
-    /// "open", "saved", "conflict", "error" oppure "closed"
+    /// "open", "saved", "conflict", "gone", "direct", "error" oppure "closed"
     pub state: &'static str,
     pub detail: String,
 }
 
-const MAX_EXTERNAL: u64 = 50 * 1024 * 1024;
+pub(crate) const MAX_EXTERNAL: u64 = 50 * 1024 * 1024;
 
 fn edit_root() -> Res<PathBuf> {
     Ok(dirs::cache_dir().ok_or("Cartella temporanea non trovata")?.join("shellhen").join("modifiche"))
@@ -303,14 +260,6 @@ fn launch(editor: &str, file: &Path) -> Res<()> {
     Ok(())
 }
 
-async fn send(sftp: &SftpSession, file: &Path, path: &str) -> Res<Meta> {
-    let data = tokio::fs::read(file).await.map_err(err)?;
-    let mut w = sftp.create(path).await.map_err(err)?;
-    tokio::io::AsyncWriteExt::write_all(&mut w, &data).await.map_err(err)?;
-    w.close().await.map_err(err)?;
-    remote_meta(sftp, path).await
-}
-
 pub struct External {
     pub path: String,
     pub editor: String,
@@ -326,8 +275,8 @@ pub async fn external(conn: &Conn, x: External, alive: impl Fn() -> bool, out: i
     if !safe_name(name) {
         return Err(format!("Nome non valido: {name:?}"));
     }
-    let mut base = remote_meta(sftp, &x.path).await?;
-    if base.size > MAX_EXTERNAL {
+    let mut known = stamp_there(&Putter::new(conn).await?.look_one(&x.path, true).await?);
+    if known.ok_or("Il file non è più sul server")?.0 > MAX_EXTERNAL {
         return Err("File troppo grande (massimo 50 MB)".into());
     }
     let root = edit_root()?;
@@ -339,9 +288,9 @@ pub async fn external(conn: &Conn, x: External, alive: impl Fn() -> bool, out: i
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).map_err(err)?;
     }
-    let file = dir.join(name);
+    let file = dir.join(local_name(name));
     let data = sftp.read(x.path.as_str()).await.map_err(err)?;
-    std::fs::write(&file, data).map_err(err)?;
+    std::fs::write(&file, &data).map_err(err)?;
     let mut sent = stamp(&file);
     launch(&x.editor, &file)?;
     let event = |state, detail: String| out(EditEvent { state, detail });
@@ -349,6 +298,12 @@ pub async fn external(conn: &Conn, x: External, alive: impl Fn() -> bool, out: i
 
     let mut before = sent;
     let mut told = None;
+    // Impronta di ciò che si sostituisce; vuota se il file non c'è più.
+    let mut base = mark(&data);
+    // `force` risponde all'ultima cosa detta: vale per la versione segnalata, non per una successiva.
+    let mut shown = base.clone();
+    let (mut asked, mut direct) = (false, false);
+    let (go, ctl, quiet) = (AtomicBool::new(false), Control::default(), |_| {});
     while !x.stop.load(Ordering::Relaxed) {
         tokio::time::sleep(Duration::from_millis(700)).await;
         let now = stamp(&file);
@@ -368,17 +323,42 @@ pub async fn external(conn: &Conn, x: External, alive: impl Fn() -> bool, out: i
         }
         // Una sola segnalazione per ogni versione salvata.
         told = now;
-        if !force && remote_meta(sftp, &x.path).await.is_ok_and(|m| m != base) {
-            event("conflict", "Il file sul server è cambiato nel frattempo".into());
-            continue;
-        }
         x.force.store(false, Ordering::Relaxed);
-        match send(sftp, &file, &x.path).await {
-            Ok(m) => {
-                base = m;
+        direct |= force && asked;
+        let result: Res<(Done, String)> = async {
+            let data = tokio::fs::read(&file).await.map_err(err)?;
+            let to = Putter::new(conn).await?;
+            let goal = to.look_one(&x.path, true).await?;
+            let how = How { keep: true, base: Some(if force { &shown } else { &base }), direct, why: "external", ..Default::default() };
+            let src = Src::Bytes(&data);
+            // Se sembra cambiato si rilegge subito, senza prima mandare il file intero.
+            if goal.old.is_some() && stamp_there(&goal) != known {
+                if let Some((d,)) = to.changed(&goal, &src, &how).await? {
+                    return Ok((d, mark(&data)));
+                }
+            }
+            Ok((to.put(&goal, &src, &how, &mut Job::new(&Flow::new(&go, &ctl, &quiet))).await?, mark(&data)))
+        }
+        .await;
+        asked = matches!(result, Ok((Done::Direct, _)));
+        match &result {
+            Ok((Done::Changed(Some(now)), _)) => shown = mark(now),
+            Ok((Done::Changed(None), _)) => shown.clear(),
+            _ => {}
+        }
+        match result {
+            Ok((Done::Saved, mine)) => {
                 sent = now;
+                shown = mine.clone();
+                base = mine;
+                if let Ok(to) = Putter::new(conn).await {
+                    known = to.look_one(&x.path, true).await.ok().as_ref().and_then(stamp_there);
+                }
                 event("saved", String::new());
             }
+            Ok((Done::Direct, _)) => event("direct", "Questo server permette solo di scrivere sopra il file: se la linea cade a metà resta incompleto".into()),
+            Ok((Done::Changed(None), _)) => event("gone", "Il file non è più sul server".into()),
+            Ok(_) => event("conflict", "Il file sul server è cambiato nel frattempo".into()),
             Err(e) => event("error", format!("{e}. La copia è in {}", file.display())),
         }
     }
@@ -386,6 +366,10 @@ pub async fn external(conn: &Conn, x: External, alive: impl Fn() -> bool, out: i
     let unsent = before.is_some() && before != sent;
     event("closed", if unsent { format!("Le ultime modifiche non sono sul server. Le trovi in {}", file.display()) } else { String::new() });
     Ok(())
+}
+
+fn stamp_there(g: &Goal) -> Option<(u64, u64)> {
+    g.old.as_ref().map(crate::put::seen)
 }
 
 fn stamp(file: &Path) -> Option<(u64, SystemTime)> {
@@ -403,6 +387,7 @@ mod tests {
         let p = compare(
             &t(&[("a", 1, 10), ("b", 2, 50), ("c", 3, 10), ("d", 4, 10), ("l", 5, 10), ("m/x", 6, 10)]),
             &t(&[("a", 1, 11), ("b", 2, 10), ("c", 3, 90), ("z", 1, 1), ("l", 0, 0), ("m", 0, 0)]),
+            true,
         );
         let kinds: Vec<_> = p.changes.iter().map(|c| (c.path.as_str(), c.kind)).collect();
         assert_eq!(kinds, [("b", "changed"), ("c", "older"), ("d", "new"), ("l", "link"), ("m/x", "link")]);

@@ -1,0 +1,4 @@
+@sysv
+ [ + ]  cron
+ [ - ]  rsync
+ [ ? ]  hwclock.sh

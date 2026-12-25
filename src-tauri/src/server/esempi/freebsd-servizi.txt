@@ -1,0 +1,4 @@
+@bsd
+sshd running
+ntpd dead
+newsyslog unknown

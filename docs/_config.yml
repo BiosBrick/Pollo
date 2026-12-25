@@ -1,0 +1,6 @@
+# Per GitHub Pages: da attivare nelle impostazioni del repository, ramo main, cartella /docs.
+title: Shellhen
+description: Help for Shellhen, an SSH and SFTP client
+theme: jekyll-theme-primer
+exclude:
+  - guide/errori.json

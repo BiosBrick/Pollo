@@ -1,0 +1,34 @@
+@os
+system=FreeBSD
+kernel=14.1-RELEASE
+name=FreeBSD 14.1-RELEASE
+cpus=4
+@boot
+1700007200 { sec = 1700000000, usec = 384300 } Tue Nov 14 22:13:20 2023
+@load
+{ 0.18 0.16 0.11 }
+@cptime
+24883 120 17153 851 1597781
+@vm
+hw.physmem: 4253990912
+hw.pagesize: 4096
+vm.stats.vm.v_free_count: 254711
+vm.stats.vm.v_inactive_count: 100000
+vm.stats.vm.v_laundry_count: 289
+vm.stats.vm.v_cache_count: 0
+kstat.zfs.misc.arcstats.size: 1073741824
+@netstat
+Name    Mtu Network       Address              Ipkts Ierrs Idrop     Ibytes    Opkts Oerrs     Obytes  Coll
+bge0   1500 <Link#1>      68:5b:35:00:00:01  3703649     0     0 2843160222  1911094     0  401221334     0
+bge0      - 192.168.1.0/24 192.168.1.205     3700267     -     - 2700000000  1912398     -  390000000     -
+lo0   16384 <Link#2>      lo0                     12     0     0       1024       12     0       1024     0
+em1*   1500 <Link#3>                               5     0     0        100        7     0        200     0
+@ps
+   11 root   387.2  0.0 idle
+  812 root     0.3  0.2 sshd
+ 1024 www      0.1  1.1 nginx
+@df
+Filesystem         1024-blocks    Used    Avail Capacity  Mounted on
+zroot/ROOT/default    18000000 3000000 15000000    17%    /
+/dev/ada0p2            1000000 1010000   -10000   101%    /usr
+devfs                        1       0        1     0%    /dev

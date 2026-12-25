@@ -1,0 +1,16 @@
+name: Question / Domanda
+description: You want to know how to do something / Vuoi sapere come si fa qualcosa
+body:
+  - type: markdown
+    attributes:
+      value: |
+        In Shellhen, **Help** on the first page explains common tasks and errors, even without internet.
+
+        In Shellhen, **Aiuto** nella prima pagina spiega compiti ed errori frequenti, anche senza internet.
+  - type: textarea
+    id: question
+    attributes:
+      label: What would you like to do? / Che cosa vorresti fare?
+      description: Leave out passwords, keys and server addresses. / Non scrivere password, chiavi o indirizzi di server.
+    validations:
+      required: true

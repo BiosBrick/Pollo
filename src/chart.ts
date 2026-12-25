@@ -5,7 +5,11 @@ import { locale, tr } from "./i18n";
 const NS = "http://www.w3.org/2000/svg";
 const W = 300;
 const H = 72;
-const MAX = 100;
+const HOUR = 3600_000;
+/** All'inizio si vedono cinque minuti, poi il grafico si allarga fino a un'ora. */
+const MIN = 300_000;
+/** Oltre questa pausa tra due misure la linea si interrompe: non si sa cosa sia successo. */
+const GAP = 90_000;
 
 function svg(tag: string, attrs: Record<string, string | number>) {
   const e = document.createElementNS(NS, tag);
@@ -18,6 +22,7 @@ export class PercentChart {
   private value = h("strong", { className: "value" }, "…");
   private note = h("small", {});
   private tip = h("span", { className: "tip", hidden: true });
+  private since = h("small", { className: "since" });
   private root = svg("svg", { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", role: "img" }) as SVGSVGElement;
   private area = svg("path", { class: "area" });
   private line = svg("path", { class: "line" });
@@ -27,7 +32,8 @@ export class PercentChart {
   constructor(private title: string) {
     for (const y of [0, H / 2, H]) this.root.append(svg("line", { class: "grid-line", x1: 0, x2: W, y1: y, y2: y }));
     this.root.append(this.area, this.line, this.cross);
-    const plot = h("div", { className: "plot" }, h("small", { className: "top" }, "100%"), h("small", { className: "bottom" }, "0"), this.tip);
+    this.root.setAttribute("aria-label", title);
+    const plot = h("div", { className: "plot" }, h("small", { className: "top" }, "100%"), h("small", { className: "bottom" }, "0"), this.since, this.tip);
     plot.append(this.root);
     plot.onpointermove = (e) => this.hover(e.offsetX / plot.clientWidth, plot.clientWidth);
     plot.onpointerleave = () => {
@@ -37,27 +43,49 @@ export class PercentChart {
     this.el = h("div", { className: "tile chart" }, h("span", { className: "what" }, title), this.value, this.note, plot);
   }
 
-  private x = (i: number) => ((MAX - this.points.length + i) / (MAX - 1)) * W;
+  private get span() {
+    const p = this.points;
+    return Math.min(HOUR, Math.max(MIN, p.length ? p[p.length - 1].t - p[0].t : 0));
+  }
+  private x = (t: number) => W * (1 - (this.points[this.points.length - 1].t - t) / this.span);
   private y = (v: number) => H - (Math.min(100, Math.max(0, v)) / 100) * H;
 
   add(v: number, note: string) {
-    this.points.push({ t: Date.now(), v });
-    if (this.points.length > MAX) this.points.shift();
+    const now = Date.now();
+    this.points.push({ t: now, v });
+    while (this.points[0].t < now - HOUR) this.points.shift();
     this.value.textContent = `${Math.round(v)}%`;
     this.note.textContent = note;
-    const d = this.points.map((p, i) => `${i ? "L" : "M"}${this.x(i).toFixed(1)} ${this.y(p.v).toFixed(1)}`).join("");
-    this.line.setAttribute("d", d);
-    this.area.setAttribute("d", `${d}L${W} ${H}L${this.x(0).toFixed(1)} ${H}Z`);
+    this.since.textContent = tr`Ultimi ${Math.round(this.span / 60_000)} minuti`;
+    let line = "";
+    let area = "";
+    this.points.forEach((p, i) => {
+      const at = `${this.x(p.t).toFixed(1)} ${this.y(p.v).toFixed(1)}`;
+      const before = this.points[i - 1];
+      const start = !before || p.t - before.t > GAP;
+      if (start && before) area += `L${this.x(before.t).toFixed(1)} ${H}Z`;
+      line += `${start ? "M" : "L"}${at}`;
+      area += start ? `M${this.x(p.t).toFixed(1)} ${H}L${at}` : `L${at}`;
+    });
+    this.line.setAttribute("d", line);
+    this.area.setAttribute("d", `${area}L${W} ${H}Z`);
     const peak = Math.max(...this.points.map((p) => p.v));
     this.root.setAttribute("aria-label", tr`${this.title}: ora ${Math.round(v)}%, massimo ${Math.round(peak)}%`);
+  }
+
+  /** Dice perché non c'è nulla da disegnare. */
+  missing(why: string) {
+    if (this.points.length) return;
+    this.value.textContent = tr("Non disponibile");
+    this.note.textContent = why;
   }
 
   private hover(at: number, width: number) {
     const n = this.points.length;
     if (!n) return;
-    const i = Math.min(n - 1, Math.max(0, Math.round(at * (MAX - 1)) - (MAX - n)));
-    const p = this.points[i];
-    const x = this.x(i);
+    const t = this.points[n - 1].t - (1 - at) * this.span;
+    const p = this.points.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a));
+    const x = this.x(p.t);
     this.cross.setAttribute("x1", String(x));
     this.cross.setAttribute("x2", String(x));
     this.cross.setAttribute("visibility", "visible");

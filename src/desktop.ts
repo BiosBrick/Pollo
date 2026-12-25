@@ -1,8 +1,10 @@
-// Desktop remoti: VNC dentro l'app, RDP con il client del sistema.
+// Desktop remoti: VNC e RDP dentro l'app; RDP, se si vuole, con il client del sistema.
 import RFB from "@novnc/novnc";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { address, uid, type Session } from "./api";
+import { jumpOf } from "./defaults";
+import { rdpTab } from "./rdp";
 import { viewFor, type Tab, type View } from "./terminal";
 import { dialog, fail, h, toast } from "./ui";
 import { engine, tr } from "./i18n";
@@ -101,7 +103,7 @@ function vncView(tab: Tab): View {
   };
 
   async function credentials(types: string[]) {
-    const saved = !triedSaved && s.id ? await invoke<string | null>("vnc_secret", { id: s.id }).catch(() => null) : null;
+    const saved = !triedSaved && s.id ? await invoke<string | null>("vnc_secret", { session: s }).catch((e) => { fail(e); return null; }) : null;
     triedSaved = true;
     const known: Record<string, string> = { username: s.user, password: saved ?? "", target: s.host };
     if (types.every((t) => known[t])) return known;
@@ -125,7 +127,7 @@ function vncView(tab: Tab): View {
     const pipe = new Pipe();
     let refused = "";
     try {
-      await tab.connect(tab.connected && !!s.jump);
+      await tab.connect(tab.connected && !!jumpOf(s));
       if (disposed) return;
       const r = (rfb = new RFB(screen, pipe, { shared: true }));
       r.scaleViewport = true;
@@ -163,30 +165,43 @@ function vncView(tab: Tab): View {
   return view;
 }
 
+/** Porte dei tunnel già aperti verso un desktop, una per scheda. */
+const ports = new WeakMap<Tab, number>();
+
+/** Apre il desktop con il programma del sistema, attraverso il jump host se c'è. */
+async function launch(tab: Tab) {
+  const s = tab.session!;
+  try {
+    if (jumpOf(s)) {
+      await tab.connect();
+      if (!ports.has(tab)) ports.set(tab, await invoke<number>("tunnel_start", {
+        connId: tab.connId,
+        spec: { id: uid(), kind: "local", listenPort: 0, targetHost: s.host, targetPort: s.port },
+      }));
+    }
+    await invoke("rdp_open", { session: s, port: ports.get(tab) ?? null });
+  } catch (e) {
+    // Con il jump host caduto il prossimo tentativo riparte da zero.
+    ports.delete(tab);
+    throw e;
+  }
+}
+
 function rdpView(tab: Tab): View {
   const s = tab.session!;
   const status = h("p", {}, "");
   const open = h("button", { type: "button", className: "primary" }, tr("Apri Desktop remoto"));
-  let port: number | null = null;
+  if (s.viewer !== "system") return rdpTab(tab, async () => { await launch(tab); });
   async function run() {
     open.disabled = true;
     status.textContent = tr("Apertura in corso…");
     try {
-      if (s.jump) {
-        await tab.connect();
-        port ??= await invoke<number>("tunnel_start", {
-          connId: tab.connId,
-          spec: { id: uid(), kind: "local", listenPort: 0, targetHost: s.host, targetPort: s.port },
-        });
-        view.live = true;
-      }
-      await invoke("rdp_open", { session: s, port });
-      status.textContent = s.jump
+      await launch(tab);
+      view.live = !!jumpOf(s);
+      status.textContent = jumpOf(s)
         ? tr("Aperto nel client del sistema, attraverso il jump host. Tieni aperta questa scheda finché lo usi.")
         : tr("Aperto nel client del sistema. Puoi chiudere questa scheda.");
     } catch (e) {
-      // Con il jump host caduto il prossimo tentativo riparte da zero.
-      port = null;
       view.live = tab.connected = false;
       status.textContent = engine(e);
     }

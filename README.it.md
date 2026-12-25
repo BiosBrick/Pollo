@@ -197,6 +197,8 @@ src-tauri/tests/   Test contro un server SSH reale
 
 ### Contribuire
 
+Si lavora sempre da una copia del progetto (fork) e con una pull request: vedi [CONTRIBUTING.md](CONTRIBUTING.md). Hai trovato un problema di sicurezza? Segui [SECURITY.md](SECURITY.md).
+
 1. Per una modifica grande, apri prima una [segnalazione](https://github.com/BiosBrick/Shellhen/issues) e descrivi il problema.
 2. Leggi [LEGALE.md](LEGALE.md): niente codice, icone o testi presi da altri client.
 3. Prima della pull request esegui `npm run build`, `npm run testi` e `cargo test`. Se cambi le dipendenze, anche `npm run licenze`.

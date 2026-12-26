@@ -869,6 +869,10 @@ mod tests {
                         mine = seconds(&mine).to_string();
                     }
                     let mut theirs = all(k).first().cloned().unwrap_or_default();
+                    // Dopo "ProxyJump none" alcune versioni ignorano ProxyCommand, altre più vecchie e più nuove no.
+                    if k == "proxycommand" && o.get("proxyjump") == "none" && theirs.is_empty() {
+                        mine.clear();
+                    }
                     // "none" non viene stampato; sì e no cambiano nome da una versione all'altra.
                     if mine == "none" && theirs.is_empty() {
                         mine.clear();

@@ -939,10 +939,29 @@ impl Conn {
         let (mut read, write) = ch.split();
         let (tx, mut rx) = mpsc::unbounded_channel();
         let flow = Arc::new(Flow::default());
+        let (start, mut ready) = tokio::sync::oneshot::channel::<()>();
+        let mut start = kept.then_some(start);
 
         tokio::spawn(async move {
-            while let Some(cmd) = rx.recv().await {
+            // Ciò che si scrive prima che tmux sia pronto si tiene da parte: lui lo butterebbe via.
+            let (mut early, mut holding) = (vec![], kept);
+            let patience = tokio::time::sleep(std::time::Duration::from_secs(15));
+            tokio::pin!(patience);
+            loop {
+                let cmd = tokio::select! {
+                    biased;
+                    _ = async { tokio::select! { _ = &mut ready => {} _ = &mut patience => {} } }, if holding => {
+                        holding = false;
+                        if early.is_empty() { continue }
+                        TermCmd::Data(std::mem::take(&mut early))
+                    }
+                    cmd = rx.recv() => match cmd { Some(c) => c, None => break },
+                };
                 let sent = match cmd {
+                    TermCmd::Data(d) if holding => {
+                        early.extend(d);
+                        continue;
+                    }
                     TermCmd::Data(d) => write.data_bytes(d).await,
                     TermCmd::Resize(c, r) => write.window_change(c, r, 0, 0).await,
                     TermCmd::Serial(..) => continue,
@@ -959,10 +978,14 @@ impl Conn {
         tokio::spawn(async move {
             let mut reason = "Connessione chiusa".to_string();
             let mut ended = false;
+            let mut watch = crate::keep::Watch::default();
             loop {
                 f.ready().await;
                 match read.wait().await {
                     Some(ChannelMsg::Data { data }) | Some(ChannelMsg::ExtendedData { data, .. }) => {
+                        if start.is_some() && watch.ready(&data) {
+                            let _ = start.take().map(|s| s.send(()));
+                        }
                         f.sent(data.len());
                         out(TermOut::Data(data.to_vec()));
                     }

@@ -11,6 +11,28 @@ use crate::store::is_var;
 /// Il codice con cui [`open`] dice che il terminale si è chiuso ma il lavoro continua.
 pub const ELSEWHERE: u32 = 90;
 
+/// Lo script lo scrive subito prima di avviare tmux; i terminali ignorano una sequenza così.
+/// Ciò che arriva dopo è di tmux: fino alla 3.2 butta via quello che si è scritto prima che sia pronto.
+const READY: &[u8] = b"\x1b]6973;tmux\x07";
+
+/// Riconosce quando tmux è pronto, anche se [`READY`] arriva a pezzi.
+#[derive(Default)]
+pub struct Watch {
+    met: usize,
+}
+
+impl Watch {
+    pub fn ready(&mut self, data: &[u8]) -> bool {
+        for b in data {
+            if self.met == READY.len() {
+                return true;
+            }
+            self.met = if *b == READY[self.met] { self.met + 1 } else { usize::from(*b == READY[0]) };
+        }
+        false
+    }
+}
+
 /// `T` è il nostro tmux. Fuori da una shell di accesso può mancare dal PATH.
 const TMUX: &str = r#"t=$(PATH="$PATH:/usr/local/bin:/opt/homebrew/bin:/opt/local/bin:/usr/pkg/bin"; command -v tmux) || exit 9
 T() { "$t" -u -L shellhen -f /dev/null "$@"; }
@@ -29,9 +51,11 @@ h=$(T display-message -p -t "$n:" '#{history_size}' 2>/dev/null)
 printf '\033[0m'
 r=$(stty size); r=${r%% *}
 while [ "${r:-1}" -gt 1 ]; do echo; r=$((r-1)); done
+printf '\033]6973;tmux\007'
 T attach-session -d -t "$n"
 else
 set -- new-session -s "$n"; [ -z "$c" ] || set -- "$@" "$c"
+printf '\033]6973;tmux\007'
 T start-server \; set-option -gq history-limit 20000 \; set-option -gq status off \; set-option -gq mouse off \; \
 set-option -gq prefix None \; set-option -gq prefix2 None \; set-option -gq escape-time 10 \; set-option -gq focus-events on \; \
 set-option -gq set-clipboard on \; set-option -gq default-terminal screen-256color \; \
@@ -140,6 +164,16 @@ mod tests {
         assert_eq!(answer("@tmux\n"), Some(""));
         assert_eq!(answer("sh: command not found"), None);
         assert_eq!(answer("rifiutato: echo @tmux; T list-sessions\n"), None);
+    }
+
+    #[test]
+    fn quando_tmux_e_pronto() {
+        let mut w = Watch::default();
+        assert!(!w.ready(b"storico\x1b[0m\x1b]69") && !w.ready(b"73;tmux") && !w.ready(b"\x07"));
+        assert!(!w.ready(b"") && w.ready(b"x"));
+        assert!(Watch::default().ready(b"\x1b\x1b]6973;tmux\x07\x1b[?1h"));
+        assert!(!Watch::default().ready(b"\x1b]6973;tmux\x07"));
+        assert!(open("s1", &[]).unwrap().matches("6973;tmux").count() == 2);
     }
 
     #[test]

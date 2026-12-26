@@ -14,6 +14,8 @@ copy() {
     screen -S "$1" -p 0 -X hardcopy -h "$2"; sleep 0.05
   done
 }
+# Come tmux fino alla 3.2: ciò che è stato scritto prima che sia pronto va perso.
+deaf() { sleep 0.3; perl -MPOSIX -e 'tcflush(0, TCIFLUSH)'; }
 case $1 in
 has-session) is "$3";;
 display-message) echo 1;;
@@ -27,9 +29,10 @@ attach-session)
     is "$4" || exit 1
     screen -S "$4" -d > /dev/null 2>&1; sleep 0.05
   done
-  copy "$4" "$SCREENDIR.here"; exec screen -r "$4";;
+  copy "$4" "$SCREENDIR.here"; deaf; exec screen -r "$4";;
 start-server)
   while [ "$1" != new-session ]; do shift; done
+  deaf
   if [ -n "$4" ]; then exec screen -S "$3" sh -c "$4"; else exec screen -S "$3"; fi;;
 list-sessions) screen -ls | sed -n 's/^[[:space:]]*[0-9]*\.\([^[:space:]]*\).*(\(.\).*/\1 1760000000 \2 prova/p' | sed 's/ D prova/ 0 prova/;s/ A prova/ 1 prova/';;
 kill-session) screen -S "$3" -X quit;;

@@ -112,8 +112,11 @@ async fn dispositivi_vecchi_solo_con_la_compatibilita() {
         "KexAlgorithms diffie-hellman-group14-sha1\nCiphers aes128-cbc\nMACs hmac-sha1",
         "KexAlgorithms diffie-hellman-group-exchange-sha1\nCiphers aes256-cbc\nMACs hmac-sha1-etm@openssh.com",
     ];
+    // Fino a OpenSSH 9.0 questa opzione non c'è, e il minimo è già 1024.
+    let said = Command::new("/usr/sbin/sshd").args(["-t", "-f", "/dev/null", "-o", "RequiredRSASize=1024"]).output().unwrap().stderr;
+    let size = if String::from_utf8_lossy(&said).contains("Bad configuration option") { "" } else { "RequiredRSASize 1024" };
     for set in sets {
-        let s = Server::start(&["-t", "rsa", "-b", "1024"], &format!("{set}\nHostKeyAlgorithms ssh-rsa\nRequiredRSASize 1024")).await;
+        let s = Server::start(&["-t", "rsa", "-b", "1024"], &format!("{set}\nHostKeyAlgorithms ssh-rsa\n{size}")).await;
         let e = failed(s.go(s.session(), &[]).await.0);
         assert!(e.contains("No common"), "{e}");
         let c = s.go(Session { legacy: true, ..s.session() }, &[]).await.0.unwrap_or_else(|e| panic!("{set}: {e}"));

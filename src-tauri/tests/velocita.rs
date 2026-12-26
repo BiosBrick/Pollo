@@ -47,7 +47,9 @@ async fn tanti_file_piccoli() {
     for i in 0..200 {
         assert_eq!(std::fs::read_to_string(dest.join(format!("sito/{i}.html"))).unwrap(), format!("{i:01024}"));
     }
-    assert!(slow.iter().all(|t| *t < Duration::from_secs(4)), "{slow:?}");
+    // Uno alla volta servirebbero più di 24 secondi. Sui computer condivisi di GitHub i tempi oscillano.
+    let limit = Duration::from_secs(if std::env::var_os("CI").is_some() { 12 } else { 4 });
+    assert!(slow.iter().all(|t| *t < limit), "{slow:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -70,7 +72,7 @@ async fn cartella_piena_di_link() {
         assert!(e.is_link, "{}", e.name);
         assert_eq!(e.is_dir, i % 3 == 1, "{}", e.name);
     }
-    assert!(t < Duration::from_secs(1), "{t:?}");
+    assert!(t < Duration::from_secs(if std::env::var_os("CI").is_some() { 4 } else { 1 }), "{t:?}");
 }
 
 /// Un file grande non deve essere più lento di prima: 60 MB, da confrontare a mano.

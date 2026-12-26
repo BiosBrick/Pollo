@@ -563,7 +563,8 @@ mod tests {
         }
         let left: Vec<u8> = o.list("/a").iter().map(|(at, _)| o.read("/a", *at).unwrap().1[0]).collect();
         assert_eq!(left, [4, 3, 2]);
-        // Spazio: restano le più recenti, di qualunque file.
+        // Spazio: restano le più recenti, di qualunque file. Quelle nate insieme hanno orari messi in fila, un po' avanti.
+        std::thread::sleep(Duration::from_millis(20));
         for _ in 0..3 {
             o.add(&meta("/b"), &vec![0; 400 * 1024]).unwrap();
         }

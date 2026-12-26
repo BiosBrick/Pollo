@@ -1650,6 +1650,8 @@ async fn ripresa_con_un_vero_server() {
         let to = s.path(if up { "la" } else { "qui" });
         let mut t = if up { Transfer::upload(vec![s.path("grande")], to.display().to_string(), true, None) } else { Transfer::download(vec![s.path("grande").display().to_string()], to.clone(), true) };
         let (go, ctl, none) = (AtomicBool::new(false), Control::default(), Answer::default());
+        // Un disco veloce finirebbe prima che la linea cada.
+        ctl.speed.set(30_000_000);
         let c = s.conn().await;
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let tell = move |p: files::Progress| {
@@ -1659,8 +1661,10 @@ async fn ripresa_con_un_vero_server() {
             while rx.recv().await.is_some_and(|n| n < 15_000_000) {}
             c.disconnect().await;
         });
-        assert!(r.unwrap().lost);
+        let r = r.unwrap();
+        assert!(r.lost, "caricando: {up} {r:?}");
         assert!(!to.join("grande").exists(), "a metà con il nome vero");
+        ctl.speed.set(0);
         let first = Mutex::new(None);
         let r = t.run(&*s.conn().await, &go, &ctl, &|p: files::Progress| { first.lock().unwrap().get_or_insert(p.done); }, &none).await.unwrap();
         assert_eq!((r.copied, r.done), (1, data.len() as u64));

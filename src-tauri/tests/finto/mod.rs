@@ -601,7 +601,12 @@ pub async fn connected_far(disk: &Shared, rtt: Duration) -> Arc<Conn> {
     config.keys = vec![russh::keys::PrivateKey::random(&mut rand::rng(), russh::keys::Algorithm::Ed25519).unwrap()];
     config.auth_rejection_time = Duration::from_millis(10);
     let config = Arc::new(config);
-    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    // Poco spazio tra i due, come può capitare su Windows: chi scrive aspetta spesso che l'altro legga.
+    let s = tokio::net::TcpSocket::new_v4().unwrap();
+    s.set_send_buffer_size(16 * 1024).unwrap();
+    s.set_recv_buffer_size(16 * 1024).unwrap();
+    s.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let l = s.listen(16).unwrap();
     let mut port = l.local_addr().unwrap().port();
     if !rtt.is_zero() {
         port = far(port, rtt).await;

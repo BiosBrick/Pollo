@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::task::{Context, Poll, Waker};
 use std::time::{Duration, SystemTime};
 
+use bytes::BytesMut;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
 use tokio::sync::watch;
@@ -19,6 +20,8 @@ use crate::ssh::Conn;
 pub const EVERY: u32 = 10;
 /// Quanto si aspetta la risposta a un controllo prima di avvisare.
 const GRACE: u64 = 3;
+/// Quanto si tiene da parte mentre la scrittura aspetta. I canali aperti ne lasciano arrivare di solito meno.
+const AHEAD: usize = 16 << 20;
 
 #[derive(Default)]
 struct State {
@@ -62,15 +65,22 @@ impl Line {
 }
 
 /// Collegamento che tiene aggiornata la sua [`Line`].
+///
+/// La libreria SSH, mentre aspetta di scrivere, non legge. Se fa così anche il server i due si
+/// aspettano a vicenda per sempre: qui intanto si legge lo stesso, e si consegna dopo.
 pub struct Watched<S> {
     inner: S,
     line: Arc<Line>,
+    ahead: BytesMut,
+    /// L'errore trovato leggendo in anticipo: arriva dopo i dati.
+    broken: Option<io::Error>,
+    ended: bool,
 }
 
 impl<S> Watched<S> {
     pub fn new(inner: S, local: Option<SocketAddr>) -> (Self, Arc<Line>) {
         let line = Arc::new(Line { local, ..Default::default() });
-        (Self { inner, line: line.clone() }, line)
+        (Self { inner, line: line.clone(), ahead: BytesMut::new(), broken: None, ended: false }, line)
     }
 
     fn check(&self, side: usize, cx: &Context<'_>) -> io::Result<()> {
@@ -80,9 +90,40 @@ impl<S> Watched<S> {
     }
 }
 
+impl<S: AsyncRead + Unpin> Watched<S> {
+    /// Svuota ciò che è già arrivato, senza aspettare.
+    fn listen(&mut self, cx: &mut Context<'_>) {
+        while self.ahead.len() < AHEAD && !self.ended && self.broken.is_none() {
+            let mut some = [0; 16 * 1024];
+            let mut buf = ReadBuf::new(&mut some);
+            match Pin::new(&mut self.inner).poll_read(cx, &mut buf) {
+                Poll::Pending => return,
+                Poll::Ready(Err(e)) => self.broken = Some(e),
+                Poll::Ready(Ok(())) if buf.filled().is_empty() => self.ended = true,
+                Poll::Ready(Ok(())) => self.ahead.extend_from_slice(buf.filled()),
+            }
+            self.line.state.lock().unwrap().heard += 1;
+        }
+    }
+}
+
 impl<S: AsyncRead + Unpin> AsyncRead for Watched<S> {
     fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
         self.check(0, cx)?;
+        if !self.ahead.is_empty() {
+            let n = buf.remaining().min(self.ahead.len());
+            buf.put_slice(&self.ahead.split_to(n));
+            if self.ahead.is_empty() {
+                self.ahead = BytesMut::new();
+            }
+            return Poll::Ready(Ok(()));
+        }
+        if let Some(e) = self.broken.take() {
+            return Poll::Ready(Err(e));
+        }
+        if self.ended {
+            return Poll::Ready(Ok(()));
+        }
         let r = Pin::new(&mut self.inner).poll_read(cx, buf);
         let mut s = self.line.state.lock().unwrap();
         s.waiting = r.is_pending();
@@ -91,14 +132,22 @@ impl<S: AsyncRead + Unpin> AsyncRead for Watched<S> {
     }
 }
 
-impl<S: AsyncWrite + Unpin> AsyncWrite for Watched<S> {
+impl<S: AsyncRead + AsyncWrite + Unpin> AsyncWrite for Watched<S> {
     fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
         self.check(1, cx)?;
-        Pin::new(&mut self.inner).poll_write(cx, buf)
+        let r = Pin::new(&mut self.inner).poll_write(cx, buf);
+        if r.is_pending() {
+            self.listen(cx);
+        }
+        r
     }
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         self.check(1, cx)?;
-        Pin::new(&mut self.inner).poll_flush(cx)
+        let r = Pin::new(&mut self.inner).poll_flush(cx);
+        if r.is_pending() {
+            self.listen(cx);
+        }
+        r
     }
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         self.check(1, cx)?;
@@ -271,6 +320,31 @@ async fn answers(conn: &Conn) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Un server che legge solo dopo aver scritto tutto, e l'app che fa lo stesso: nessuno resta fermo.
+    #[tokio::test]
+    async fn due_che_scrivono_insieme_non_si_bloccano() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let data = |seed: u32| (0..1_000_000u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8 ^ seed as u8).collect::<Vec<_>>();
+        let (ours, mut theirs) = tokio::io::duplex(4096);
+        let server = tokio::spawn(async move {
+            theirs.write_all(&data(1)).await.unwrap();
+            let mut got = vec![0; 1_000_000];
+            theirs.read_exact(&mut got).await.unwrap();
+            theirs.write_all(b"fine").await.unwrap();
+            got
+        });
+        let both = async {
+            let (mut s, line) = Watched::new(ours, None);
+            s.write_all(&data(2)).await.unwrap();
+            assert!(line.state().0 > 0);
+            let mut got = vec![];
+            s.read_to_end(&mut got).await.unwrap();
+            assert!(got == [&data(1)[..], b"fine"].concat());
+            assert!(server.await.unwrap() == data(2));
+        };
+        timeout(Duration::from_secs(20), both).await.expect("fermi ad aspettarsi");
+    }
 
     #[test]
     fn strade_nuove() {

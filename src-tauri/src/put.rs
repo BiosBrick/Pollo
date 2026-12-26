@@ -482,12 +482,22 @@ impl<'a> Putter<'a> {
         if matches!(src, Src::Bytes(_)) || self.conn.place.as_ref().is_some_and(|c| !c.resume) {
             return Ok(None);
         }
-        let there = match self.sftp.symlink_metadata(path).await {
-            Ok(m) if m.is_regular() => m.len(),
-            Ok(_) | Err(Error::Status(_)) => return Ok(None),
-            Err(e) => return Err(err(e)),
-        };
-        let n = there.min(src.facts().await?.0);
+        let mut there = None;
+        loop {
+            let now = match self.sftp.symlink_metadata(path).await {
+                Ok(m) if m.is_regular() => m.len(),
+                Ok(_) | Err(Error::Status(_)) => return Ok(None),
+                Err(e) => return Err(err(e)),
+            };
+            // Senza SFTP si continua dalla fine del file, e dopo una caduta il comando di prima può essere ancora al lavoro.
+            if !self.conn.by_shell() || there.replace(now) == Some(now) {
+                there = Some(now);
+                break;
+            }
+            job.check().await?;
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+        let n = there.unwrap_or(0).min(src.facts().await?.0);
         if n < WORTH {
             return Ok(None);
         }

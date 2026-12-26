@@ -551,7 +551,8 @@ async fn copia_sullo_stesso_server() {
     assert_eq!((r.copied, r.failed.len()), (0, 2), "{r:?}");
     assert_eq!(d.lock().unwrap().data("/dati/sito/uno"), b"1");
     let mut t = Transfer::between(vec!["/dati/sito".into()], "/".into(), true, None);
-    assert_eq!(go(&mut t, &c, Answer::default()).await.copied, 5);
+    let r = go(&mut t, &c, Answer::default()).await;
+    assert_eq!(r.copied, 5, "{r:?}");
     // Dentro una propria sottocartella: finisce, con i soli file che c'erano all'inizio.
     let mut t = Transfer::between(vec!["/dati/sito".into()], "/dati/sito/vuota".into(), true, None);
     let r = go(&mut t, &c, Answer::default()).await;

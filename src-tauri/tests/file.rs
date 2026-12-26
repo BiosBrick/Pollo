@@ -248,7 +248,9 @@ async fn sincronizzare_nomi_che_si_scontrano() {
     let r = sync::run(&c, l, "/dati", false, &picks, &[], &go, &|_| {}).await.unwrap();
     let kept = std::fs::read_dir(tmp.path()).unwrap().count();
     assert_eq!(kept + r.missed.len(), 2);
-    assert_eq!(std::fs::read(tmp.path().join("README")).unwrap(), b"uno");
+    // Dove i due nomi sono lo stesso file resta il primo arrivato, intero.
+    let got = std::fs::read(tmp.path().join("README")).unwrap();
+    assert!(got == b"uno" || kept == 1 && got == b"due");
     let p = sync::plan(&c, l, "/dati", false, vec![], &go).await.unwrap();
     assert!(p.changes.iter().all(|x| x.kind == "clash") && p.changes.len() == r.missed.len());
 }

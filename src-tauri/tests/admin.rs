@@ -455,6 +455,10 @@ async fn controllo_del_server() {
     for t in ["cut", "df", "sort"] {
         symlink(has(t).unwrap(), s.path(t)).unwrap();
     }
+    // Su Linux le porte le dice uno di questi due.
+    for t in ["ss", "netstat"] {
+        if let Some(p) = has(t) { let _ = symlink(p, s.path(t)); }
+    }
     // Il crontab vero di chi prova non si legge.
     std::fs::write(s.path("crontab"), "#!/bin/sh\necho '5 4 * * * copia'\n").unwrap();
     std::fs::set_permissions(s.path("crontab"), std::fs::Permissions::from_mode(0o755)).unwrap();

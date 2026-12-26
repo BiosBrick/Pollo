@@ -162,6 +162,10 @@ impl Server {
     }
     /// Il firewall di prova.
     fn firewall(&self) {
+        // Anche quelli che qui non servono: su Linux si troverebbero i veri, e senza amministratore non rispondono.
+        for n in ["ip6tables", "ip6tables-save", "ip6tables-restore"] {
+            self.fake(n, "exit 0");
+        }
         for (n, body) in [("iptables", IPTABLES), ("iptables-save", IPTABLES_SAVE), ("iptables-restore", IPTABLES_RESTORE), ("nft", NFT)] {
             self.fake(n, body);
         }
@@ -206,6 +210,15 @@ impl Server {
             assert!(odd.is_empty(), "{odd:?}");
         }
         assert!(!self.path("unita/shellhen-ritorno.timer").exists());
+    }
+}
+
+/// Aspetta, ma non per sempre: se la modifica non parte la prova deve fallire, non fermarsi.
+async fn until(ready: impl Fn() -> bool) {
+    let from = Instant::now();
+    while !ready() {
+        assert!(from.elapsed() < Duration::from_secs(60), "non è mai cominciata");
+        sleep(Duration::from_millis(20)).await;
     }
 }
 
@@ -310,7 +323,7 @@ async fn una_regola_che_chiude_fuori_sparisce_da_sola() {
     // L'app si chiude a metà e la linea cade: ci pensa il server da solo, allo scadere.
     let job = s.run(&c, commands("firewall", &harm), 6);
     let gone = async {
-        while !s.read("regole").contains("DROP") { sleep(Duration::from_millis(50)).await }
+        until(|| s.read("regole").contains("DROP")).await;
         c.cut();
     };
     tokio::select! { r = job => panic!("{r:?}"), _ = gone => {} }
@@ -417,7 +430,7 @@ async fn la_prova_comincia_dopo_la_modifica() {
         let began = s.path("cominciata");
         let job = s.run(&c, commands("firewall", &format!(": >'{}'; sleep 6; iptables -A INPUT -j DROP", began.display())), 14);
         let (r, _) = tokio::join!(job, async {
-            while !began.exists() { sleep(Duration::from_millis(50)).await }
+            until(|| began.exists()).await;
             if cut { c.cut() }
         });
         assert_eq!((r.unwrap().state, s.read("regole").as_str()), ("back", ""), "{cut}");
@@ -429,7 +442,7 @@ async fn la_prova_comincia_dopo_la_modifica() {
         let (c, began) = (s.conn().await.unwrap(), s.path("cominciata"));
         let job = s.run(&c, commands("firewall", &format!(": >'{}'; sleep 6; iptables -A INPUT -j ACCEPT; echo fatto", began.display())), 20);
         let (r, _) = tokio::join!(job, async {
-            while !began.exists() { sleep(Duration::from_millis(50)).await }
+            until(|| began.exists()).await;
             if cut { c.cut() }
         });
         assert_eq!(r.unwrap(), End { state: "kept", why: String::new(), out: "fatto".into() }, "{cut}");
@@ -644,7 +657,7 @@ async fn uscire_vale_anche_per_una_guida() {
     let began = s.path("partito");
     let command = format!("sudo sh -c ': >\"{}\"; sleep 1'", began.display());
     let (out, _) = tokio::join!(p.step(&command, 20), async {
-        while !began.exists() { sleep(Duration::from_millis(20)).await }
+        until(|| began.exists()).await;
         c.admin.forget();
     });
     assert_eq!(out.0.unwrap().code, Some(0));

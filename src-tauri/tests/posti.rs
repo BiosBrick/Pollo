@@ -95,6 +95,11 @@ impl russh::server::Handler for Server {
                         Some(russh::ChannelMsg::Data { data }) => {
                             if got.fetch_add(data.len(), Ordering::SeqCst) + data.len() > max.unwrap_or(usize::MAX) {
                                 cut.notify_one();
+                                // Il comando non sa subito che la linea è caduta: finisce di scrivere ciò che aveva.
+                                for some in data.chunks(data.len() / 12 + 1) {
+                                    tokio::time::sleep(Duration::from_millis(50)).await;
+                                    if let Some(s) = &mut stdin { let _ = s.write_all(some).await; }
+                                }
                                 std::future::pending::<()>().await;
                             }
                             if let Some(s) = &mut stdin {

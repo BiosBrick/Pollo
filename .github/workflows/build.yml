@@ -68,6 +68,7 @@ jobs:
       - run: npm run build
       # Fino in fondo: un errore su un sistema solo si deve vedere insieme agli altri.
       - run: cargo test --locked --no-fail-fast
+        timeout-minutes: 45
         working-directory: src-tauri
       # Su Windows ARM solo il programma d'installazione: il .msi richiede VBScript, che lì può mancare.
       - run: npx tauri build ${{ matrix.os == 'windows-11-arm' && '--bundles nsis' || '' }}

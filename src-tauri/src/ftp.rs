@@ -443,6 +443,7 @@ async fn enter(wire: &Wire, user: &str, secret: &str) -> Result<(Line, Feats), E
 impl Host {
     /// Una connessione libera, o una nuova.
     async fn line(self: &Arc<Self>) -> Got<Busy> {
+        let mut tries = 0;
         loop {
             let turn = self.wire.guard(tokio::time::timeout(Duration::from_secs(STILL), self.room.clone().acquire_owned())).await?;
             let Ok(Ok(turn)) = turn else { return no("Il server concede poche connessioni insieme, e sono tutte occupate: riprova tra poco") };
@@ -476,7 +477,14 @@ impl Host {
                 // Ne concede meno: si aspetta che se ne liberi una delle altre.
                 Err(Enter::Refused(_, why)) => {
                     if self.room.available_permits() + 1 >= self.limit() {
-                        return no(why);
+                        // Un'altra può essersi liberata proprio adesso, o il server non sa ancora che è chiusa.
+                        if tries == 3 {
+                            return no(why);
+                        }
+                        tries += 1;
+                        drop(busy);
+                        self.wire.guard(tokio::time::sleep(Duration::from_millis(500))).await?;
+                        continue;
                     }
                     if let Some(t) = busy.turn.take() {
                         t.forget();

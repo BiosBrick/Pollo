@@ -15,7 +15,8 @@ use shellhen_lib::store::Session;
 const NAME: &str = "web.example.com";
 
 fn keygen(args: &[&str]) {
-    let out = Command::new("ssh-keygen").arg("-q").args(args).output().unwrap();
+    // Le date sono UTC: la "Z" in fondo le versioni vecchie non la capiscono.
+    let out = Command::new("ssh-keygen").env("TZ", "UTC").arg("-q").args(args).output().unwrap();
     assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
 }
 
@@ -199,8 +200,10 @@ async fn come_il_comando_ssh() {
                         assert!(ours.is_err(), "{name}");
                         continue;
                     }
-                    // Le versioni vecchie di `ssh` accettavano un certificato senza nomi.
-                    if ours.is_ok() != theirs && !(name == "senza-nomi" && theirs) {
+                    // Le versioni vecchie di `ssh` accettavano un certificato senza nomi,
+                    // e rifiutavano gli asterischi nei nomi del certificato.
+                    let old = name == "senza-nomi" && theirs || name == "modello" && said.contains("not a listed principal");
+                    if ours.is_ok() != theirs && !old {
                         wrong.push(format!("{name}, file {i}, porta {port}: ssh {theirs} ({}), app {:?}", said.trim(), ours.err()));
                     }
                 }
@@ -224,12 +227,12 @@ async fn il_motivo_si_capisce() {
     let known = lab.at("known");
     let trust = format!("@cert-authority *.example.com {}\n", public(&lab.at("ca")));
     let cases: [(&str, &[&str], &str); 6] = [
-        ("scaduto", &["-n", NAME, "-V", "20200101Z:20200202Z"], "Il certificato è scaduto il 2020-02-02 00:00:00 UTC"),
-        ("futuro", &["-n", NAME, "-V", "20900101Z:20900202Z"], "Il certificato non vale ancora: comincia il 2090-01-01 00:00:00 UTC"),
+        ("scaduto", &["-n", NAME, "-V", "20200101:20200202"], "Il certificato è scaduto il 2020-02-02 00:00:00 UTC"),
+        ("futuro", &["-n", NAME, "-V", "20900101:20900202"], "Il certificato non vale ancora: comincia il 2090-01-01 00:00:00 UTC"),
         ("altri", &["-n", "db.example.com,nas"], "Il certificato vale per db.example.com, nas, non per web.example.com"),
         ("nessuno", &[], "Il certificato non dice per quali server vale"),
         ("condizioni", &["-n", NAME, "-O", "critical:x=1"], "Il certificato ha condizioni che Shellhen non conosce"),
-        ("buono", &["-n", NAME, "-V", "20200101Z:20900202Z"], ""),
+        ("buono", &["-n", NAME, "-V", "20200101:20900202"], ""),
     ];
     for (name, args, why) in cases {
         lab.sign(name, "ca", args);
@@ -267,8 +270,8 @@ async fn certificato_di_una_persona() {
     let me = std::env::var("USER").unwrap();
     let cases: [(&str, &[&str], &str); 6] = [
         ("ca", &["-n", &me], ""),
-        ("ca", &["-n", &me, "-V", "20200101Z:20200202Z"], "Il certificato è scaduto il 2020-02-02"),
-        ("ca", &["-n", &me, "-V", "20900101Z:20900202Z"], "Il certificato non vale ancora"),
+        ("ca", &["-n", &me, "-V", "20200101:20200202"], "Il certificato è scaduto il 2020-02-02"),
+        ("ca", &["-n", &me, "-V", "20900101:20900202"], "Il certificato non vale ancora"),
         ("ca", &["-n", "un-altro"], &format!("vale per un-altro, non per {me}")),
         ("ca2", &["-n", &me], "forse non riconosce chi lo ha firmato"),
         ("ca", &["-h", "-n", &me], "Il certificato è per un server"),

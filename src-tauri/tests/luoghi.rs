@@ -119,7 +119,8 @@ async fn le_stesse_operazioni() {
         assert!(!c.has_shell().await && c.exec("ls").await.is_err() && c.info()[0].host == "localhost");
 
         // Nomi difficili, tutti presenti anche se arrivano a pagine.
-        let odd = ["è strano+", "100% & <b>?#", "'apici' \"doppi\"", "-n", "a;b=c, d", ".nascosto", "日本", "x"];
+        // Su Windows il server di prova li tiene in una cartella vera, che alcuni non li accetta.
+        let odd = ["è strano+", if cfg!(windows) { "100% & #" } else { "100% & <b>?#" }, if cfg!(windows) { "'apici'" } else { "'apici' \"doppi\"" }, "-n", "a;b=c, d", ".nascosto", "日本", "x"];
         for name in odd {
             s.put(name, name.as_bytes());
         }

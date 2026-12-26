@@ -4,6 +4,8 @@
 
 /** Nomi, ruoli, comandi uno dentro l'altro e contrasto dei testi. Restituisce i problemi trovati. */
 export function audit() {
+  // Su un computer lento una finestra sta ancora comparendo, e i colori sono a metà strada.
+  document.getAnimations().forEach((a) => { try { a.finish(); } catch { /* senza fine */ } });
   const out = new Set();
   const seen = (e) => e.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) ?? e.getClientRects().length > 0;
   const top = [...document.querySelectorAll("dialog:modal")].pop() ?? document.body;

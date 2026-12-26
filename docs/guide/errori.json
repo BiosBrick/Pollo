@@ -1,0 +1,15 @@
+[
+  { "page": "error-proxy", "texts": ["Il server non c'entra: controlla l'indirizzo del proxy o la rete da cui ti colleghi.", "Il proxy funziona: controlla l'indirizzo del server, o chiedi a chi gestisce il proxy se è permesso.", "Il proxy {0} non risponde", "Il proxy risponde, ma non raggiunge il server: {0}", "Accesso negato dal proxy"], "causes": [] },
+  { "page": "error-host-key", "texts": ["La chiave di {0}:{1} è cambiata", "La chiave di {0}:{1} è stata revocata (known_hosts, riga {2}): qualcuno potrebbe averla rubata. Connessione rifiutata. Chiedi a chi gestisce il server."], "causes": [] },
+  { "page": "error-keychain", "texts": ["Password non salvata. {0}", "Portachiavi: {0}", "La cronologia dei comandi non si può leggere: la chiave nel portachiavi è cambiata. Per ricominciare eliminala dalle Impostazioni", "Questo ritratto non si può leggere: è danneggiato, oppure la chiave nel portachiavi è cambiata", "Questa versione è danneggiata, oppure la chiave nel portachiavi è cambiata"], "causes": [] },
+  { "page": "error-port-in-use", "texts": ["La porta {0} è già usata da {1}. Puoi usare la {2}, che è libera."], "causes": ["address already in use"] },
+  { "page": "error-space", "texts": ["Spazio esaurito sul server"], "causes": ["no space left"] },
+  { "page": "error-sign-in", "texts": ["Utente, password o chiave non sono corretti.", "Accesso negato per {0}"], "causes": [] },
+  { "page": "error-security-key", "texts": ["Il dispositivo di sicurezza non ha firmato: controlla che sia collegato, riprova e toccalo quando lampeggia", "Questa chiave sta in un dispositivo di sicurezza, e Shellhen la usa tramite l'agent SSH: aggiungila con ssh-add, poi riprova"], "causes": [] },
+  { "page": "error-address", "texts": ["L'indirizzo non esiste o manca la connessione a internet. Controlla che il nome sia scritto bene."], "causes": ["failed to lookup address"] },
+  { "page": "error-refused", "texts": ["Il computer risponde, ma non accetta connessioni su questa porta. Controlla la porta e che il servizio sia attivo."], "causes": ["connection refused"] },
+  { "page": "error-old-device", "texts": ["Il server conosce solo metodi vecchi. Se è un dispositivo di cui ti fidi, in Modifica, Avanzate accendi la compatibilità per questa connessione."], "causes": ["no common"] },
+  { "page": "error-timeout", "texts": ["Il computer non risponde. Può essere spento, fuori dalla tua rete o protetto da un firewall o una VPN.", "Il computer non è raggiungibile da questa rete. Se serve una VPN, attivala e riprova.", "Tempo scaduto: il server non risponde"], "causes": ["no route to host", "network is unreachable"] },
+  { "page": "error-permission", "texts": ["Il tuo utente non può leggere questo file"], "causes": ["permission denied"] },
+  { "page": "error-lost", "texts": ["Connessione interrotta", "Connessione chiusa dal server"], "causes": ["connection reset", "broken pipe"] }
+]

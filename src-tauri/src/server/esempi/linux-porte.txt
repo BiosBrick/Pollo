@@ -1,0 +1,7 @@
+@ss
+LISTEN 0      4096   127.0.0.53%lo:53        0.0.0.0:*    users:(("systemd-resolve",pid=612,fd=15))
+LISTEN 0      4096       127.0.0.1:5432      0.0.0.0:*
+LISTEN 0      511          0.0.0.0:80        0.0.0.0:*    users:(("nginx",pid=1234,fd=6),("nginx",pid=1233,fd=6))
+LISTEN 0      511             [::]:80           [::]:*    users:(("nginx",pid=1234,fd=7),("nginx",pid=1233,fd=7))
+LISTEN 0      128            [::1]:631          [::]:*
+LISTEN 0      128                *:9090            *:*

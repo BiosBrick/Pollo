@@ -1,0 +1,7 @@
+@sockstat
+USER     COMMAND    PID   FD  PROTO  LOCAL ADDRESS         FOREIGN ADDRESS      
+root     sshd         812 3   tcp6   *:22                  *:*
+root     sshd         812 4   tcp4   *:22                  *:*
+www      nginx       1024 6   tcp4   127.0.0.1:8080        *:*
+postgres postgres    1100 5   tcp6   ::1:5432              *:*
+?        ?          ?     ?   tcp4   *:2049                *:*

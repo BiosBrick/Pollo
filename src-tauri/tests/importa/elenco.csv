@@ -1,0 +1,10 @@
+nome;indirizzo;porta;utente;protocollo;cartella;chiave;note;password;colonna in più
+Web;web.example.com;;anna;;Clienti/Acme;;"Con ; e ""virgolette""
+su due righe";segreta;x
+Router;10.0.0.1;23;;telnet;;;;;
+;db@db.example.com;2200;;ssh;;;;;
+Porta;x.example.com;ventidue;;;;;;;
+;;22;anna;;;;;;
+Rotta;"mai chiusa.example.com;22;;;;;;;
+Dopo;dopo.example.com;22;anna;;;;;;
+Strana;-oProxyCommand=x;22;anna;;;;;;

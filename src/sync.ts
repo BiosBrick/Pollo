@@ -1,23 +1,29 @@
 // Sincronizzazione di due cartelle: prima mostra le differenze, poi copia.
-import { Channel, invoke } from "@tauri-apps/api/core";
-import { bytes, explain, uid, type Progress } from "./api";
+import { invoke } from "@tauri-apps/api/core";
+import { bytes, explain, uid, type Report } from "./api";
+import { follow, some } from "./files";
+import { settings } from "./settings";
+import type { Tab } from "./terminal";
 import { fail, h, toast } from "./ui";
 import { tr } from "./i18n";
 
 interface Change {
   path: string;
-  kind: "new" | "changed" | "older" | "link";
+  kind: "new" | "changed" | "older" | "link" | "clash";
   size: number;
+  /** Dimensione e data di quello a destinazione: il motore controlla che sia ancora lui. */
+  was: [number, number] | null;
 }
 interface Plan {
   changes: Change[];
   same: number;
   extra: number;
+  impossible: number;
 }
 
-const KIND = { new: tr("Nuovo"), changed: tr("Modificato"), older: tr("Più recente a destinazione"), link: tr("Link, non viene toccato") };
+const KIND = { new: tr("Nuovo"), changed: tr("Modificato"), older: tr("Più recente a destinazione"), link: tr("Link, non viene toccato"), clash: tr("Il nome è già di un altro file") };
 
-/** File di una copia non finita: a destinazione possono essere tronchi. */
+/** File di una copia non finita, da riproporre già scelti. */
 const PENDING = "syncPending";
 const pendingPaths = (key: string): string[] => {
   try {
@@ -28,7 +34,7 @@ const pendingPaths = (key: string): string[] => {
   }
 };
 
-export function syncDialog(connId: string, server: string, local: string, remote: string, prod: boolean, done: (up: boolean) => void) {
+export function syncDialog(tab: Tab, server: string, local: string, remote: string, prod: boolean, done: (up: boolean) => void) {
   const side = h("select", { "aria-label": tr("Direzione") },
     h("option", { value: "up" }, tr("Da questo computer al server")),
     h("option", { value: "down" }, tr("Dal server a questo computer")));
@@ -70,7 +76,7 @@ export function syncDialog(connId: string, server: string, local: string, remote
     info.textContent = tr("Confronto in corso…");
     try {
       const p = await invoke<Plan>("sync_plan", {
-        connId, id, local, remote, upload: side.value === "up",
+        connId: tab.connId, id, local, remote, upload: side.value === "up",
         skip: skip.value.split(",").map((x) => x.trim()).filter(Boolean),
       });
       const unfinished = new Set(pendingPaths(key()));
@@ -78,7 +84,7 @@ export function syncDialog(connId: string, server: string, local: string, remote
       boxes = shown.map((c) => {
         // Una copia più recente a destinazione si sovrascrive solo su scelta esplicita.
         const again = unfinished.has(c.path);
-        const box = h("input", { type: "checkbox", checked: c.kind !== "link" && (c.kind !== "older" || again), onchange: count });
+        const box = h("input", { type: "checkbox", checked: c.kind !== "link" && c.kind !== "clash" && (c.kind !== "older" || again), onchange: count });
         return { box, c };
       });
       list.replaceChildren(...boxes.map(({ box, c }) =>
@@ -88,6 +94,7 @@ export function syncDialog(connId: string, server: string, local: string, remote
         p.changes.length > shown.length && tr`mostrate le prime ${shown.length}`,
         tr`${p.same} file uguali`,
         p.extra && tr`${p.extra} presenti solo a destinazione, non verranno toccati`,
+        p.impossible && tr`${p.impossible} con un nome non ammesso su questo computer, non verranno copiati`,
         prod && side.value === "up" && tr("attenzione: questo server è in produzione"),
       ].filter(Boolean).join(". ") + ".";
     } catch (e) {
@@ -96,28 +103,24 @@ export function syncDialog(connId: string, server: string, local: string, remote
     busy("");
   }
 
+  /** Da qui la copia continua tra i trasferimenti, con pausa e ripresa: la finestra non serve più. */
   async function run() {
-    const paths = picked().map((c) => c.path);
-    if (!paths.length || job) return;
+    const picks = picked().map((c) => ({ path: c.path, new: c.kind === "new", was: c.was }));
+    if (!picks.length || job) return;
     const up = side.value === "up";
-    const id = uid();
-    busy(id);
-    const onProgress = new Channel<Progress>();
-    onProgress.onmessage = (p) => { if (job === id) info.textContent = tr`${bytes(p.done)} di ${bytes(p.total)}: ${p.file}`; };
-    localStorage[PENDING] = JSON.stringify({ key: key(), paths });
-    try {
-      const p = await invoke<Progress>("sync_run", { connId, id, local, remote, upload: up, paths, onProgress });
-      delete localStorage[PENDING];
-      busy("");
-      done(up);
-      d.close();
-      toast(tr`Sincronizzati ${paths.length} file, ${bytes(p.done)}`);
-    } catch (e) {
-      busy("");
-      done(up);
-      fail(explain(e));
-      info.textContent = tr("Interrotto: l'ultimo file può essere incompleto a destinazione. Premi Confronta e copia di nuovo.");
-    }
+    const mine = key();
+    const pending = (paths: string[]) => { localStorage[PENDING] = JSON.stringify({ key: mine, paths }); };
+    pending(picks.map((p) => p.path));
+    d.close();
+    const p = await follow(tab, `${up ? "↑" : "↓"} ${tr`Sincronizzazione di ${remote}`}`, (id, onProgress) =>
+      invoke<Report>("sync_run", { connId: tab.connId, id, local, remote, upload: up, picks, keep: settings.keepMeta, onProgress }));
+    done(up);
+    if (!p) return;
+    const left = [...p.failed.map((f) => f.path), ...p.ask];
+    if (left.length) pending(left);
+    else delete localStorage[PENDING];
+    if (p.missed.length) fail(tr`Non copiati, perché a destinazione sono comparsi o cambiati dopo il confronto:\n${some(p.missed)}`);
+    if (p.copied) toast(tr`Sincronizzati ${p.copied} file, ${bytes(p.done)}`);
   }
 
   compare.onclick = () => void plan();

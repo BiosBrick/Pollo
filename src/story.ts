@@ -29,6 +29,10 @@ export interface Step {
   /** Quando la shell ha detto l'esito, e la risposta fino a quel punto. */
   told?: number;
   rows?: string[] | null;
+  /** Dato mentre si aggiungeva la funzione: la sua riga è ancora da trovare. */
+  loose?: { prompt: string; col: number; line: string };
+  /** Scritto con uno spazio davanti. */
+  hush?: boolean;
   /** Della risposta resta solo la fine. */
   tail?: boolean;
   stamp?: IDecoration;
@@ -46,6 +50,13 @@ export function duration(ms: number): string {
 }
 const clock = (t: number) => new Date(t).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const changed = (n: number) => (n === 0 ? tr("uguale a prima") : n === 1 ? tr("1 riga cambiata") : tr`${n} righe cambiate`);
+
+/** Dove finiscono i comandi da ritrovare anche in futuro. */
+export interface Diary {
+  /** Si può aggiungere alla shell la funzione che dice l'esito? */
+  hook: boolean;
+  add(a: { cmd: string; code?: number; took?: number; at: number }): void;
+}
 
 export type Line = [kind: " " | "+" | "-", text: string];
 
@@ -75,6 +86,24 @@ export function diff(a: string[], b: string[], limit = 1500): Line[] | null {
   return [...out, ...a.slice(a.length - e).map((t): Line => [" ", t])];
 }
 
+/** Le differenze come righe da mostrare: delle parti uguali bastano due righe intorno. */
+export function diffRows(d: Line[]): HTMLElement[] {
+  const near = (i: number) => d.slice(Math.max(0, i - 2), i + 3).some((l) => l[0] !== " ");
+  const rows: HTMLElement[] = [];
+  let same = 0;
+  const flush = () => {
+    if (same) rows.push(h("div", { className: "skip" }, same === 1 ? tr("1 riga uguale") : tr`${same} righe uguali`));
+    same = 0;
+  };
+  d.forEach(([k, t], i) => {
+    if (!near(i)) return void same++;
+    flush();
+    rows.push(h("div", { className: k === "+" ? "add" : k === "-" ? "del" : "" }, h("i", {}, k), t || " "));
+  });
+  flush();
+  return rows;
+}
+
 /** Una riga modificata conta una volta sola, non come tolta e aggiunta. */
 const count = (d: Line[]) => Math.max(d.filter((l) => l[0] === "+").length, d.filter((l) => l[0] === "-").length);
 
@@ -90,7 +119,17 @@ export class Memory {
   tape: (Act & { done: number })[] | null = null;
   /** Si può chiedere l'esito a questa shell? */
   private wants = false;
+  /** La cronologia di questa connessione, se la persona la vuole. */
+  diary: () => Diary | null = () => null;
   private hooked = false;
+  /** Si sta aggiungendo una funzione: finché la sua riga non si cancella il cursore sta altrove, e vale il prompt di prima. */
+  private asking: { prompt: string; col: number; line: string } | null = null;
+  /** Quello di quando si è cominciato a scrivere: dove sia finito il testo si cerca dopo. */
+  private guess: typeof this.asking = null;
+  /** Il primo esito parla della riga che ha aggiunto la funzione, non di un comando della persona. */
+  private ours = false;
+  /** Un tasto è partito e il server non ha ancora risposto: a schermo non si vede. */
+  private sent = false;
   /** Ultimo numero di cronologia sentito: se non cambia, il testo è vecchio. */
   private last = -1;
   private heardHook = false;
@@ -149,19 +188,23 @@ export class Memory {
 
   /** Tasti in partenza verso il server. */
   typed(d: string) {
-    if ((!settings.memory && !this.tape) || !this.normal) return;
+    if ((!settings.memory && !this.tape && !this.diary()) || !this.normal) return;
     // Risposte che il terminale manda da solo: non sono tasti.
     if (/^\x1b(\[([?><IOM]|\d+;\d+R)|[\]P])/.test(d)) return;
-    if (/^[\x03\x04]/.test(d)) { this.col = -1; return; }
+    this.sent = true;
+    if (/^[\x03\x04]/.test(d)) { this.col = -1; this.guess = null; return; }
     const { y, head, col } = this.here();
     if (this.col < 0) {
-      this.col = col;
+      this.guess = this.asking;
+      this.col = this.guess?.col ?? col;
       this.ended = this.lastOut;
     }
     if (d.startsWith("\x1b[200~") || !/[\r\n]/.test(d)) return;
+    const loose = this.guess ?? undefined;
     const from = this.col;
     this.col = -1;
-    const prompt = this.text(head, 0, from);
+    this.guess = this.asking = null;
+    const prompt = loose?.prompt ?? this.text(head, 0, from);
     if (!this.isPrompt(prompt)) {
       if (this.running && prompt === ">") this.running.more = (this.running.more ?? 0) + 1;
       this.ended = 0;
@@ -169,17 +212,42 @@ export class Memory {
     }
     if (this.running) this.finish(head, this.ended);
     const marker = this.term.registerMarker(head - y);
-    if (marker) this.running = { marker, prompt, col: from, cmd: "", at: Date.now(), took: 0 };
+    if (marker) this.running = { marker, prompt, col: from, cmd: "", at: Date.now(), took: 0, loose };
+  }
+
+  /** Cerca la riga di un comando dato troppo presto: ciò che si scriveva può aver spostato il prompt. */
+  private settle(s: Step) {
+    if (!s.loose || s.marker.isDisposed) return;
+    const { prompt, col, line } = s.loose;
+    const { y, head } = this.here();
+    for (let at = s.marker.line; at <= head; at++) {
+      if (this.term.buffer.active.getLine(at)?.isWrapped) continue;
+      const i = this.text(at).indexOf(prompt);
+      const said = i < 0 ? "" : this.text(at, i + col);
+      if (!said || said.startsWith(line) || line.startsWith(said)) continue;
+      const marker = this.term.registerMarker(at - y);
+      if (!marker) return;
+      s.marker.dispose();
+      Object.assign(s, { marker, col: i + col, loose: undefined });
+      return;
+    }
   }
 
   /** Da chiamare quando l'output ricevuto è già sullo schermo. */
   heard() {
     this.lastOut = Date.now();
+    this.sent = false;
     const r = this.running;
+    if (r) this.settle(r);
+    if (this.asking && !this.ours) {
+      // La shell ha risposto: appena il prompt è tornato vale di nuovo il cursore.
+      const { head, col } = this.here();
+      if ((this.hooked || col <= this.asking.col) && this.isPrompt(this.text(head, 0, col))) this.asking = null;
+    }
     if (r && !this.normal) r.full = true;
     // Una risposta più lunga dello storico cancella la riga del comando: si legge prima.
-    else if (r && !r.cmd && !r.marker.isDisposed && this.here().head > r.marker.line) r.cmd = this.read(r);
-    if (!r && !(this.tape && this.wants && !this.hooked)) return;
+    else if (r && !r.cmd && !r.loose && !r.marker.isDisposed && this.here().head > r.marker.line) r.cmd = this.read(r);
+    if (!r && !this.asks()) return;
     clearTimeout(this.timer);
     this.timer = window.setTimeout(() => this.check(), 180);
   }
@@ -190,7 +258,7 @@ export class Memory {
     if (!this.normal) return;
     if (r.marker.isDisposed) {
       const { head, col } = this.here();
-      if (this.tape && !this.isPrompt(this.text(head, 0, col))) return;
+      if ((this.tape || this.diary()) && !this.isPrompt(this.text(head, 0, col))) return;
       this.running = null;
       this.keep(r, null, this.lastOut);
       return;
@@ -203,14 +271,21 @@ export class Memory {
   private finish(head: number, when: number) {
     const s = this.running!;
     this.running = null;
+    this.settle(s);
     if (s.marker.isDisposed) return this.keep(s, null, when);
     // Si rilegge ora: all'Invio l'eco degli ultimi tasti poteva non essere arrivata.
-    s.cmd = this.read(s);
+    // Se nemmeno il prompt c'era ancora, il testo può essere finito altrove: lo sa la shell.
+    s.cmd = (s.loose ? "" : this.read(s)) || (s.exact ?? "").split("\n")[0];
     if (!s.cmd) return s.marker.dispose();
     const { y } = this.here();
     s.end = this.term.registerMarker(head - y) ?? undefined;
     s.took = Math.max(0, when - s.at);
     this.keep(s, this.output(s), when);
+    if (!settings.memory && !this.tape) {
+      // La memoria è spenta: serviva solo alla cronologia.
+      s.end?.dispose();
+      return s.marker.dispose();
+    }
     const before = this.steps.filter((x) => x.cmd === s.cmd).pop();
     if (before) {
       const [a, b] = [this.output(before), this.output(s)];
@@ -224,7 +299,9 @@ export class Memory {
   }
 
   private read(s: Step) {
-    return this.text(s.marker.line, s.col).replace(/ {4,}\S.*$/, "").trim();
+    const text = this.text(s.marker.line, s.col);
+    s.hush = /^\s/.test(text);
+    return text.replace(/ {4,}\S.*$/, "").trim();
   }
 
   /** Dopo il cursore non c'è nulla, salvo un prompt a destra come l'ora di zsh. */
@@ -236,7 +313,7 @@ export class Memory {
 
   /** Il cursore è a un prompt, senza nulla di scritto. */
   idle() {
-    if (!this.normal || this.running) return false;
+    if (!this.normal || this.running || (this.sent && this.col >= 0)) return false;
     const { head, col } = this.here();
     return (this.col < 0 || this.col === col) && this.blank(head, col) && this.isPrompt(this.text(head, 0, col));
   }
@@ -248,21 +325,35 @@ export class Memory {
     this.ask();
   }
 
+  /** Dà alla shell una riga che poi si cancella da sola; `false` se il prompt non è libero. */
+  hook(make?: (rows: number) => string): boolean {
+    if (!this.idle()) return false;
+    const { head, col } = this.here();
+    const line = hookLine(col, this.term.cols, this.term.rows, make);
+    this.col = -1;
+    this.asking = { prompt: this.text(head, 0, col), col, line: line.slice(0, 12) };
+    this.type(line);
+    return true;
+  }
+
+  private asks() {
+    return !this.hooked && (this.tape ? this.wants : !!this.diary()?.hook);
+  }
+
   /** Aggiunge alla shell la funzione che dice l'esito, quando è a un prompt. */
   private ask() {
-    if (!this.tape || !this.wants || this.hooked || !this.idle()) return;
-    this.hooked = true;
-    const { col } = this.here();
-    this.col = -1;
-    this.type(hookLine(col, this.term.cols, this.term.rows));
+    if (!this.asks() || !this.hook()) return;
+    this.hooked = this.ours = true;
     setTimeout(() => {
+      if (!this.heardHook) this.ours = false;
       if (this.tape && !this.heardHook) toast(tr("Questa shell non dice se un comando è fallito: segnerò l'esito come sconosciuto."));
     }, 4000);
   }
 
   /** La shell è un'altra: quella nuova non ha ancora la funzione. */
   reopened() {
-    this.hooked = this.heardHook = false;
+    this.hooked = this.heardHook = this.ours = false;
+    this.asking = this.guess = null;
     this.last = -1;
     this.leave();
   }
@@ -280,7 +371,7 @@ export class Memory {
     const r = this.running;
     if (!r) return;
     this.running = null;
-    if (!this.tape) return;
+    if (!this.tape && !this.diary()) return;
     if (!r.marker.isDisposed) {
       r.cmd ||= this.read(r);
       r.end = this.term.registerMarker(1) ?? undefined;
@@ -291,7 +382,10 @@ export class Memory {
 
   private keep(s: Step, out: string[] | null, done: number, open = false) {
     let cmd = s.exact ?? s.cmd;
-    if (!this.tape || !cmd || /^(clear|reset)$/.test(cmd)) return;
+    if (!cmd || /^(clear|reset)$/.test(cmd)) return;
+    // Uno spazio davanti vuol dire "non ricordarlo", come in molte shell.
+    if (!s.hush) this.diary()?.add({ cmd, code: s.code, took: open ? undefined : Math.max(0, (s.told ?? done) - s.at), at: s.at });
+    if (!this.tape) return;
     let rows = s.rows ?? out ?? [];
     // Le righe successive di un comando lungo non sono una risposta.
     const extra = Math.max(cmd.split("\n").length - 1, s.more ?? 0);
@@ -324,16 +418,19 @@ export class Memory {
   /** La shell ha detto com'è andato l'ultimo comando. */
   private told(t: Told) {
     const first = !this.heardHook;
+    const ours = this.ours;
+    this.ours = false;
     this.heardHook = true;
     const stale = t.n !== undefined && t.n === this.last;
     if (t.n !== undefined) this.last = t.n;
     const r = this.running;
     // La prima volta parla della riga che ha aggiunto la funzione.
-    if (first && !r) return;
+    if (ours || (first && !r)) return;
     const cmd = stale ? "" : t.cmd;
     const flat = (x: string) => x.replace(/\s+/g, "");
     if (r && r.code === undefined) {
-      const seen = r.marker.isDisposed ? r.cmd : this.read(r) || r.cmd;
+      this.settle(r);
+      const seen = r.loose ? "" : r.marker.isDisposed ? r.cmd : this.read(r) || r.cmd;
       const line = flat(cmd.split("\n")[0]);
       if (!cmd || !seen || seen.includes("!") || flat(seen).startsWith(line) || line.startsWith(flat(seen))) {
         r.code = t.code;
@@ -428,6 +525,7 @@ export class Memory {
         return o ? copy(o.join("\n")) : fail(tr("L'output non è più in memoria"));
       }],
       [tr("Copia il comando"), () => copy(s.cmd)],
+      [tr("Spiega…"), () => dispatchEvent(new CustomEvent("explain", { detail: { memory: this, step: s } }))],
       [tr("Riscrivi nel terminale"), () => this.repeat(s)],
       [tr("Vai al comando"), () => this.go(s)],
     ]);
@@ -472,21 +570,7 @@ function compare(m: Memory, s: Step) {
     }
     const n = count(d);
     note.textContent = n ? (n === 1 ? tr("1 riga diversa") : tr`${n} righe diverse`) : tr("Nessuna differenza");
-    // Delle parti uguali bastano due righe intorno alle differenze.
-    const near = (i: number) => d.slice(Math.max(0, i - 2), i + 3).some((l) => l[0] !== " ");
-    const rows: HTMLElement[] = [];
-    let same = 0;
-    const flush = () => {
-      if (same) rows.push(h("div", { className: "skip" }, same === 1 ? tr("1 riga uguale") : tr`${same} righe uguali`));
-      same = 0;
-    };
-    d.forEach(([k, t], i) => {
-      if (!near(i)) return void same++;
-      flush();
-      rows.push(h("div", { className: k === "+" ? "add" : k === "-" ? "del" : "" }, h("i", {}, k), t || " "));
-    });
-    flush();
-    body.replaceChildren(...rows);
+    body.replaceChildren(...diffRows(d));
   };
   pick.onchange = paint;
   const d = h("dialog", { className: "compare" },

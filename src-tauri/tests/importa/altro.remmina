@@ -1,0 +1,4 @@
+[remmina]
+name=Virtuale
+protocol=SPICE
+server=vm.example.com

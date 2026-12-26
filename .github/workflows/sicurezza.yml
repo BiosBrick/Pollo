@@ -1,0 +1,46 @@
+name: Sicurezza
+
+# Ogni settimana, anche senza modifiche: le vulnerabilità si scoprono dopo.
+# Sulle pull request gli stessi controlli, più brevi, sono in build.yml.
+on:
+  schedule:
+    - cron: "37 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  vulnerabilita:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - run: node scripts/vulnerabilita.mjs
+
+  dati-casuali:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Rust stabile
+        run: rustup update stable --no-self-update && rustup default stable
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry
+            src-tauri/target
+          key: casuali-${{ hashFiles('src-tauri/Cargo.lock') }}
+      - name: Librerie di sistema
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libdbus-1-dev
+      - name: Prove con dati casuali
+        run: cargo test --locked --lib fuzz -- --nocapture
+        working-directory: src-tauri
+        env:
+          FUZZ_SECONDI: 900

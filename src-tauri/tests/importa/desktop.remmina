@@ -1,0 +1,9 @@
+[remmina]
+name=Ufficio
+group=
+protocol=RDP
+server=pc.example.com
+username=anna
+ssh_tunnel_enabled=1
+ssh_tunnel_server=ponte.example.com:22
+questa riga non va

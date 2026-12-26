@@ -3,7 +3,7 @@
 use std::io::Write;
 use std::path::Path;
 
-use russh::keys::{parse_public_key_base64, ssh_key::LineEnding, Algorithm, HashAlg, PrivateKey};
+use russh::keys::{parse_public_key_base64, ssh_key::LineEnding, Algorithm, HashAlg, PrivateKey, PublicKey};
 use serde::Serialize;
 
 use crate::ssh::{err, expand_home, Conn, Res};
@@ -40,6 +40,12 @@ pub fn list() -> Res<Vec<KeyInfo>> {
     }
     v.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(v)
+}
+
+/// La parte pubblica, se il file è di una chiave che sta in un dispositivo: si legge anche senza passphrase.
+pub fn device_public(path: &Path) -> Option<PublicKey> {
+    let key = PrivateKey::from_openssh(std::fs::read(path).ok()?).ok()?;
+    crate::agent::on_device(&key.algorithm()).then(|| key.public_key().clone())
 }
 
 fn write_new(path: &Path, text: &str, private: bool) -> Res<()> {
@@ -86,16 +92,20 @@ pub fn generate(name: &str, passphrase: &str) -> Res<()> {
     write_new(&public_path, &format!("{public}\n"), false)
 }
 
-/// Autorizza la chiave pubblica per l'utente connesso, senza duplicarla.
-pub async fn install(conn: &Conn, public: &str) -> Res<()> {
+/// La riga per `authorized_keys`. Solo tipo e corpo, già verificati: il commento potrebbe contenere apici.
+fn authorized(public: &str) -> Res<String> {
     let mut parts = public.split_whitespace();
     let (kind, body) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
     let key = parse_public_key_base64(body).map_err(|_| "Chiave pubblica non valida")?;
     if key.algorithm().to_string() != kind {
         return Err("Chiave pubblica non valida".into());
     }
-    // Solo tipo e corpo, già verificati: il commento potrebbe contenere apici.
-    let line = format!("{kind} {body}");
+    Ok(format!("{kind} {body}"))
+}
+
+/// Autorizza la chiave pubblica per l'utente connesso, senza duplicarla.
+pub async fn install(conn: &Conn, public: &str) -> Res<()> {
+    let line = authorized(public)?;
     let script = format!(
         "umask 077; mkdir -p ~/.ssh && f=~/.ssh/authorized_keys && touch \"$f\" && \
          {{ grep -qF '{line}' \"$f\" || {{ [ -z \"$(tail -c1 \"$f\")\" ] || echo >> \"$f\"; \
@@ -105,5 +115,23 @@ pub async fn install(conn: &Conn, public: &str) -> Res<()> {
     match code {
         Some(0) => Ok(()),
         _ => Err(format!("Installazione non riuscita: {}", out.trim())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Chiave pubblica inventata, tutta di 1.
+    const DEVICE: &str = "AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAAAABHNzaDo=";
+
+    #[test]
+    fn riga_da_autorizzare() {
+        let line = format!("sk-ssh-ed25519@openssh.com {DEVICE}");
+        // Anche per una chiave che sta in un dispositivo; il commento non arriva al server.
+        assert_eq!(authorized(&format!("{line} anna'; rm -rf ~ #")).unwrap(), line);
+        for bad in ["", "ssh-ed25519", &format!("ssh-ed25519 {DEVICE}"), "ssh-ed25519 '$(id)'"] {
+            assert!(authorized(bad).is_err(), "{bad}");
+        }
     }
 }

@@ -1,0 +1,27 @@
+name: Problem report / Segnalazione di un problema
+description: Something does not work / Qualcosa non funziona
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened? / Cosa è successo?
+      description: What you did, what you expected, what you saw. / Cosa hai fatto, cosa ti aspettavi, cosa hai visto.
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Report / Rapporto
+      description: |
+        In Shellhen open Settings > About > Copy report, read it, copy it and paste it here. It holds the version, the system and recent errors; addresses, users, passwords and commands are left out.
+
+        In Shellhen apri Impostazioni > Informazioni > Copia il rapporto, leggilo, copialo e incollalo qui. Contiene versione, sistema e ultimi errori; indirizzi, utenti, password e comandi non ci sono.
+      render: text
+  - type: markdown
+    attributes:
+      value: |
+        For a sign-in problem, right-click the connection and choose "Connect showing every step". Those lines contain addresses and user names: remove them before pasting.
+
+        Per un problema di accesso, clic destro sulla connessione e "Connetti mostrando ogni passo". Quelle righe contengono indirizzi e nomi utente: toglili prima di incollarle.
+
+        Security problem? Do not write it here. / Problema di sicurezza? Non scriverlo qui.

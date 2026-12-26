@@ -1,0 +1,34 @@
+@os
+system=Linux
+kernel=6.6.49-0-virt
+name=Alpine Linux v3.20
+cpus=2
+@up
+3725.10 7201.44
+@load
+1.81 0.52 0.18 1/188 1366
+@cpu
+cpu  2255 34 2290 22625563 6290 127 456 0 0 0
+@mem
+MemTotal:        2032552 kB
+MemFree:         1700000 kB
+MemAvailable:    1800000 kB
+@net
+Inter-|   Receive                                                |  Transmit
+ face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
+  eth0:12345678   10000    0    0    0     0          0         0   234567    2000    0    0    0     0       0          0
+@ps
+@top
+Mem: 232552K used, 1800000K free, 332K shrd, 9120K buff, 95332K cached
+CPU:   3% usr   1% sys   0% nic  95% idle   0% io   0% irq   0% sirq
+Load average: 1.81 0.52 0.18 1/188 1366
+  PID  PPID USER     STAT   VSZ %VSZ CPU %CPU COMMAND
+ 1182     1 root     S     449m  12%   1   2% /usr/bin/weston -c /run/weston.ini
+   40     2 root     SWN      0   0%   0   0% [khugepaged]
+  788     1 root     S <  99488   3%   0   0% /usr/bin/wireplumber
+ 1366  1286 root     R     3572   0%   1   0% top
+@df
+Filesystem           1024-blocks    Used Available Capacity Mounted on
+devtmpfs                   10240         0     10240   0% /dev
+overlay                 20000000   5000000  15000000  25% /
+/dev/vda1                  95054     25000     62886  28% /boot

@@ -1,7 +1,7 @@
 // Registrazioni: i comandi dati tra "Registra" e "Ferma", con esito e risposta.
 // L'esito lo dice la shell stessa: le si aggiunge una funzione che vale solo
 // per la sessione aperta. I segreti riconosciuti sono coperti prima di salvare.
-import { invoke } from "@tauri-apps/api/core";
+import { load, save } from "./data";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { uid } from "./api";
 import { duration } from "./story";
@@ -33,6 +33,8 @@ export interface GuideStep {
   /** Guarda soltanto: ha senso mostrare che cosa risponde. */
   check: boolean;
   out: string[];
+  /** Codice con cui era finito; assente nelle guide vecchie. */
+  code?: number;
   full?: boolean;
 }
 
@@ -71,12 +73,12 @@ const script = (rows: number) =>
   `__shc=$(HISTTIMEFORMAT= history 1); case "$__shc" in *__shn*) __shc=\${__shc#"\${__shc%%[0-9]*}"}; history -d \${__shc%%[!0-9]*};; esac; fi'; printf '\\033[${rows}A\\r\\033[J'`;
 
 /** Riga pronta per un prompt largo `col` su un terminale di `cols` colonne. */
-export function hookLine(col: number, cols: number, height: number): string {
+export function hookLine(col: number, cols: number, height: number, make = script): string {
   let rows = 1;
   // Le cifre delle righe cambiano la lunghezza: bastano due giri.
-  for (let i = 0; i < 2; i++) rows = Math.ceil((col + script(rows).length + 1) / cols);
+  for (let i = 0; i < 2; i++) rows = Math.ceil((col + make(rows).length + 1) / cols);
   // Più alta dello schermo: meglio lasciarla che cancellare la riga sbagliata.
-  let line = rows < height - 1 ? script(rows) : script(0).replace(/; printf '[^']*'$/, "");
+  let line = rows < height - 1 ? make(rows) : make(0).replace(/; printf '[^']*'$/, "");
   // Se finisse giusto sul bordo, il cursore sarebbe già una riga più sotto.
   if ((col + line.length) % cols === 0) line += " ";
   return `${line}\r`;
@@ -96,7 +98,8 @@ export function told(data: string): Told | null {
 
 const HIDDEN = tr("‹segreto›");
 const VALUE = `("[^"]*"|'[^']*'|[^\\s"';&|]+)`;
-const NAME = `[\\w.-]*(?:passw(?:or)?d|passphrase|_pwd|secret|token|api[_-]?key|access[_-]?key|credential)[\\w.-]*`;
+// Lunghezza limitata: un testo fatto apposta terrebbe occupata l'app per secondi.
+const NAME = `[\\w.-]{0,80}(?:passw(?:or)?d|passphrase|_pwd|secret|token|api[_-]?key|access[_-]?key|credential)[\\w.-]{0,80}`;
 /** Ogni regola: ciò che precede il segreto, poi il segreto. */
 const RULES: RegExp[] = [
   new RegExp(`(\\b${NAME}["']?\\s*[=:]\\s*)${VALUE}`, "gi"),
@@ -112,23 +115,70 @@ const RULES: RegExp[] = [
   /()\b(AKIA[0-9A-Z]{16}|gh[pousr]_\w{20,}|github_pat_\w{20,}|glpat-[\w-]{16,}|xox[abprs]-[\w-]{10,}|sk-[\w-]{20,}|eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*)/g,
 ];
 
+/** Password date alle ricette da quando l'app è aperta. Restano solo in memoria, per coprirle. */
+export const typedSecrets = new Set<string>();
+const NAMED = /passw|passphrase|_pwd|secret|token|key|credential/i;
+
+/** Applica le regole a un testo e aggiunge a `found` ciò che ha coperto. */
+const apply = (t: string, found: Set<string>) => RULES.reduce((s, r, i) => (i < 2 && !NAMED.test(s) ? s : s.replace(r, (all, before: string, v: string) => {
+  const bare = v.replace(/^(["'])([\s\S]*)\1$/, "$2");
+  // Una variabile non rivela nulla.
+  if (!bare || bare.includes(HIDDEN) || /^\$[\w{(]/.test(bare)) return all;
+  found.add(bare);
+  return before + v.replace(bare, () => HIDDEN);
+})), t);
+/** Copre valori noti, tutti in un passaggio e i più lunghi per primi: uno può contenerne un altro. */
+const hide = (t: string, secrets: Iterable<string>) => {
+  const all = [...secrets].filter(Boolean).sort((a, b) => b.length - a.length).map((v) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  return all.length ? t.replace(new RegExp(all.join("|"), "g"), HIDDEN) : t;
+};
+
+/** Una domanda di password seguita dalla risposta, su apparati che la ripetono. */
+const ASKED = /^(.*\b(?:password|passwd|passphrase|passcode|pin|otp|(?:verification|security) code|codice(?: di (?:verifica|sicurezza))?)\b[^:]{0,60}:\s+)(\S.*)$/i;
+
+/**
+ * Come `mask`, ma una riga alla volta e senza rilettura: nel dubbio copre.
+ * Restituisce `null` per le righe dentro una chiave privata.
+ */
+export function censor(): (line: string) => string | null {
+  const found = new Set<string>();
+  let key = false;
+  /** Ciò che precede ogni riga della chiave: numeri di `cat -n` e `grep -n`, nomi di file, segni di un diff. */
+  let before = /^/;
+  return (line) => {
+    if (key) {
+      key = !/-----END [A-Z ]*PRIVATE KEY-----/.test(line);
+      if (!key) return line;
+      key = [line, line.replace(before, "")].some((l) => /^\s*([A-Za-z0-9+/=]*|[A-Za-z-]+: [\w, -]*)\s*$/.test(l)) || /[A-Za-z0-9+/=]{16,}\s*$/.test(line);
+      if (key) return null;
+    }
+    const begin = line.search(/-----BEGIN [A-Z ]*PRIVATE KEY-----/);
+    if (begin >= 0) {
+      key = !/-----END [A-Z ]*PRIVATE KEY-----/.test(line);
+      // I numeri cambiano a ogni riga, e grep mette ":" oppure "-".
+      const start = line.slice(0, begin).trim().slice(-200).replace(/\d+|[:-]|\s+|[^\w]/g, (c) => (/\d/.test(c) ? "\\d+" : /[:-]/.test(c) ? "[:-]" : /\s/.test(c) ? "\\s+" : `\\${c}`));
+      before = new RegExp(`^\\s*${start}`);
+      return `${line.slice(0, begin)}-----BEGIN PRIVATE KEY----- ${HIDDEN}`;
+    }
+    const known = hide(line, typedSecrets);
+    const out = apply(known.replace(ASKED, `$1${HIDDEN}`), found);
+    // Una parola comune trovata una volta non deve sparire da tutto il registro.
+    for (const v of found) if (v.length < 6 || /^[a-z]+$/i.test(v) || found.size > 500) found.delete(v);
+    return hide(out, found);
+  };
+}
+
 /** Copre i segreti riconosciuti, ovunque ricompaiano; dice quanti erano. */
 export function mask(acts: Act[]): { acts: Act[]; hidden: number } {
   const found = new Set<string>();
-  const apply = (t: string) => RULES.reduce((s, r) => s.replace(r, (all, before: string, v: string) => {
-    const bare = v.replace(/^(["'])([\s\S]*)\1$/, "$2");
-    // Una variabile non rivela nulla.
-    if (!bare || bare.includes(HIDDEN) || /^\$[\w{(]/.test(bare)) return all;
-    found.add(bare);
-    return before + v.replace(bare, () => HIDDEN);
-  }), t);
+  for (const v of typedSecrets) if (v && acts.some((a) => a.cmd.includes(v) || a.out.join("\n").includes(v))) found.add(v);
   const block = (t: string) => t.replace(/(-----BEGIN [A-Z ]*PRIVATE KEY-----)[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)/g, (_, a: string, b: string) => {
     found.add(a + b);
     return `${a}\n${HIDDEN}\n${b}`;
   });
-  const first = acts.map((a) => ({ ...a, cmd: apply(block(a.cmd)), out: apply(block(a.out.join("\n"))) }));
-  const again = [...found].filter((v) => v.length >= 6 && !v.startsWith("-----")).sort((a, b) => b.length - a.length);
-  const all = (t: string) => again.reduce((s, v) => s.split(v).join(HIDDEN), t);
+  const first = acts.map((a) => ({ ...a, cmd: apply(block(a.cmd), found), out: apply(block(a.out.join("\n")), found) }));
+  const again = [...found].filter((v) => typedSecrets.has(v) || (v.length >= 6 && !v.startsWith("-----")));
+  const all = (t: string) => hide(t, again);
   return { acts: first.map((a) => ({ ...a, cmd: all(a.cmd), out: a.out ? all(a.out).split("\n") : [] })), hidden: found.size };
 }
 
@@ -136,14 +186,19 @@ export function mask(acts: Act[]): { acts: Act[]; hidden: number } {
 
 export let recordings: Recording[] = [];
 export const loadRecordings = async () => {
-  recordings = (await invoke<Recording[] | null>("data_load", { name: "recordings" })) ?? [];
+  recordings = (await load<Recording[]>("recordings")) ?? [];
 };
 async function store(next: Recording[], silent = false) {
   // Subito in memoria: due modifiche ravvicinate non devono pestarsi.
   const old = recordings;
   recordings = next;
   try {
-    await invoke("data_save", { name: "recordings", value: next });
+    await save("recordings", next, (merged) => {
+      // Se intanto qui è cambiato altro, le novità arrivano col salvataggio dopo.
+      if (recordings !== next) return false;
+      recordings = merged;
+      return true;
+    });
   } catch (e) {
     recordings = old;
     throw e;
@@ -154,6 +209,10 @@ async function store(next: Recording[], silent = false) {
 /** `silent`: chi scrive ha già davanti il valore nuovo. */
 export const update = (id: string, change: Partial<Recording>, silent = false) =>
   store(recordings.map((r) => (r.id === id ? { ...r, ...change } : r)), silent);
+
+/** Salva una registrazione che cresce da sola, nuova o già presente. Nome e guida restano quelli scelti intanto. */
+export const put = (r: Recording) =>
+  recordings.some((x) => x.id === r.id) ? update(r.id, { acts: r.acts }) : store([r, ...recordings]);
 
 // ---- finestre ----
 

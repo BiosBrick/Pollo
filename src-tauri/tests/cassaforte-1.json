@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "kdf": "argon2id",
+  "memory": 32,
+  "passes": 1,
+  "lanes": 4,
+  "salt": "b010a70afd2d5996db200f19f63ecfee",
+  "nonce": "5f53ea56bee8b61bd3a25e1e",
+  "data": "022faf360ffb82d4f9a1c7e3bc38abba3be891d4b8a04e1384826f1c61e055bb6bce63e2513729ac13c6b829925d78f6fc29eef4592930ef6e7a0e8b8c4ae6a09f6577926cbd7e4f45a5aa"
+}

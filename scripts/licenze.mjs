@@ -1,6 +1,7 @@
 // Controlla le licenze di tutte le dipendenze distribuite e ne raccoglie i testi.
 //   npm run licenze                aggiorna LICENZE-TERZE-PARTI.txt
 //   npm run licenze -- --verifica  controlla soltanto, senza scrivere
+//   npm run licenze -- --sbom FILE scrive l'elenco dei componenti (SBOM, formato CycloneDX)
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -58,8 +59,11 @@ function texts(dir) {
 }
 
 const items = [];
+const verify = process.argv.includes("--verifica");
 const meta = JSON.parse(
-  execFileSync("cargo", ["metadata", "--format-version", "1", "--locked", "--manifest-path", "src-tauri/Cargo.toml"], { maxBuffer: 1 << 28 }),
+  execFileSync("cargo", ["metadata", "--format-version", "1", "--locked", "--manifest-path", "src-tauri/Cargo.toml",
+    // Il driver delle prove non si distribuisce, ma la sua licenza va controllata lo stesso.
+    ...(verify ? ["--all-features"] : [])], { maxBuffer: 1 << 28 }),
 );
 for (const p of meta.packages) {
   if (!p.source) continue; // il nostro pacchetto
@@ -80,7 +84,28 @@ if (bad.length) {
   process.exit(1);
 }
 console.log(`${items.length} dipendenze, tutte con licenza ammessa.`);
-if (process.argv.includes("--verifica")) process.exit(0);
+if (verify) process.exit(0);
+
+const sbom = process.argv.indexOf("--sbom");
+if (sbom > 0) {
+  const { name, version } = JSON.parse(readFileSync("package.json", "utf8"));
+  const component = (x) => {
+    const npm = !x.source.startsWith("https://crates.io/");
+    return {
+      type: "library", "bom-ref": `${npm ? "npm" : "cargo"}:${x.name}@${x.version}`, name: x.name, version: x.version,
+      purl: `pkg:${npm ? "npm" : "cargo"}/${x.name.replace("@", "%40")}@${x.version}`,
+      licenses: [{ expression: x.license.replace(/\s*\/\s*/g, " OR ") }],
+    };
+  };
+  // Il motore AI non passa da cargo né da npm: è compilato dai sorgenti.
+  const commit = /COMMIT = "(\w+)"/.exec(readFileSync("scripts/motore.mjs", "utf8"))[1];
+  const engine = { type: "library", "bom-ref": "llama.cpp", name: "llama.cpp", version: commit, purl: `pkg:github/ggml-org/llama.cpp@${commit}`, licenses: [{ expression: "MIT" }] };
+  const own = { type: "application", name, version, licenses: [{ expression: "Apache-2.0" }] };
+  writeFileSync(process.argv[sbom + 1], `${JSON.stringify({
+    bomFormat: "CycloneDX", specVersion: "1.5", version: 1, metadata: { component: own }, components: [engine, ...items.map(component)],
+  }, null, 1)}\n`);
+  process.exit(0);
+}
 
 items.sort((a, b) => a.name.localeCompare(b.name, "en") || a.version.localeCompare(b.version, "en"));
 const byText = new Map();

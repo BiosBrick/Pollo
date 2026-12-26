@@ -19,9 +19,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, windows-latest, macos-latest]
+        # Sulle pull request solo i tre controlli obbligatori, per non farle aspettare;
+        # su main e sulle versioni anche ARM e i Mac con Intel.
+        os: ${{ fromJSON(github.event_name == 'pull_request'
+          && '["ubuntu-22.04", "windows-latest", "macos-latest"]'
+          || '["ubuntu-22.04", "windows-latest", "macos-latest", "ubuntu-22.04-arm", "windows-11-arm", "macos-15-intel"]') }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -37,32 +41,168 @@ jobs:
           path: |
             ~/.cargo/registry
             src-tauri/target
-          key: ${{ matrix.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+            src-tauri/engine
+          key: ${{ matrix.os }}-${{ hashFiles('src-tauri/Cargo.lock', 'scripts/motore.mjs') }}
       - name: Librerie di sistema
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libdbus-1-dev patchelf openssh-server
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libdbus-1-dev patchelf openssh-server xvfb xauth dbus lsof
           sudo mkdir -p /run/sshd
       - run: npm ci
       - name: Controllo licenze
         run: npm run licenze -- --verifica
+      # Nel controllo obbligatorio: una dipendenza vulnerabile blocca la pull request.
+      - name: Controllo vulnerabilità
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          node --test scripts/vulnerabilita.test.mjs
+          npm run vulnerabilita
       - name: Controllo traduzioni
         run: npm run testi
+      - name: Prove dell'interfaccia senza finestra
+        run: npm run prove:unita
+      # Una volta per versione del motore: poi viene dalla memoria di GitHub.
       - name: Motore AI
-        if: runner.os == 'macOS'
         run: npm run motore
       - run: npm run build
-      - run: cargo test --locked
+      # Fino in fondo: un errore su un sistema solo si deve vedere insieme agli altri.
+      - run: cargo test --locked --no-fail-fast
+        timeout-minutes: 45
         working-directory: src-tauri
-      - run: npx tauri build
+      # Su Windows ARM solo il programma d'installazione: il .msi richiede VBScript, che lì può mancare.
+      - run: npx tauri build ${{ matrix.os == 'windows-11-arm' && '--bundles nsis' || '' }}
+      - name: Nessun driver delle prove nei pacchetti
+        run: node scripts/senza-driver.mjs
+      - name: Il motore AI è nel pacchetto e si può avviare
+        if: runner.os == 'Linux'
+        run: dpkg-deb -c src-tauri/target/release/bundle/deb/*.deb | grep -E '^-rwxr.xr.x .*/engine/shellhen-ai$'
+      - name: Versione portatile per Windows
+        if: runner.os == 'Windows'
+        run: node scripts/portabile.mjs
+      # Oltre un limite avvisa nella pull request, senza bloccarla: i tempi di queste macchine oscillano.
+      - name: Velocità
+        if: matrix.os == 'ubuntu-22.04'
+        continue-on-error: true
+        timeout-minutes: 10
+        run: dbus-run-session -- xvfb-run -a npm run velocita -- --dist --app src-tauri/target/release/shellhen --out velocita.md
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: matrix.os == 'ubuntu-22.04'
+        with:
+          name: Velocita
+          if-no-files-found: warn
+          path: velocita.md
+      - name: Elenco dei componenti (SBOM)
+        if: matrix.os == 'ubuntu-22.04'
+        run: npm run licenze -- --sbom Shellhen-sbom.cdx.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: matrix.os == 'ubuntu-22.04'
+        with:
+          name: Shellhen-SBOM
+          if-no-files-found: error
+          path: Shellhen-sbom.cdx.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: Shellhen-${{ runner.os }}
+          name: Shellhen-${{ runner.os }}-${{ runner.arch }}
           if-no-files-found: error
           path: |
             src-tauri/target/release/bundle/**/*.dmg
             src-tauri/target/release/bundle/**/*.msi
             src-tauri/target/release/bundle/**/*-setup.exe
+            src-tauri/target/release/bundle/**/*-portable.zip
             src-tauri/target/release/bundle/**/*.deb
             src-tauri/target/release/bundle/**/*.rpm
+
+  # Solo per le versioni: firma da dove vengono i pacchetti. Sta da sola perché ha
+  # permessi in più, e non esegue codice del progetto.
+  attesta:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: Shellhen-*
+          path: pacchetti
+          merge-multiple: true
+      - name: Provenienza
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            pacchetti/**/*.dmg
+            pacchetti/**/*.msi
+            pacchetti/**/*.exe
+            pacchetti/**/*.zip
+            pacchetti/**/*.deb
+            pacchetti/**/*.rpm
+            pacchetti/**/*.cdx.json
+      - name: Componenti
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          sbom-path: pacchetti/Shellhen-sbom.cdx.json
+          subject-path: |
+            pacchetti/**/*.dmg
+            pacchetti/**/*.msi
+            pacchetti/**/*.exe
+            pacchetti/**/*.zip
+            pacchetti/**/*.deb
+            pacchetti/**/*.rpm
+
+  # Solo per le versioni: prepara i file per winget, Homebrew e AUR, con le impronte di questi
+  # stessi pacchetti. Non li pubblica: come farlo è in docs/pubblicare.md.
+  gestori:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: Shellhen-*
+          path: pacchetti
+          merge-multiple: true
+      - run: node scripts/gestori.mjs pacchetti gestori
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Gestori
+          if-no-files-found: error
+          include-hidden-files: true
+          path: gestori
+
+  # Solo per le versioni: le misure finiscono nelle note. Da sola perché può scrivere, e
+  # non esegue codice del progetto. Se le note non ci sono ancora prepara una bozza.
+  note:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: Velocita
+      - name: Misure nelle note di versione
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" --json body --jq .body > note.md; then
+            # Rilanciando il workflow la tabella di prima si sostituisce.
+            sed -i '/^<!-- velocita -->/,/^<!-- \/velocita -->/d' note.md
+            { cat note.md; echo; cat velocita.md; } > nuove.md
+            gh release edit "$TAG" --notes-file nuove.md
+          else
+            gh release create "$TAG" --draft --verify-tag --title "Shellhen ${TAG#v}" --notes-file velocita.md
+          fi

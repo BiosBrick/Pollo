@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Scritto a mano per le prove -->
+<FileZilla3 version="3.60" platform="linux">
+  <Servers>
+    <Folder expanded="1">Clienti &amp; amici
+      <Folder expanded="0">Web/Lab
+        <Server>
+          <Host>uno.example.com</Host>
+          <Port>2022</Port>
+          <Protocol>1</Protocol>
+          <User>anna</User>
+          <Pass encoding="base64">bm9uIGxlZ2dlcm1p</Pass>
+          <Keyfile>/chiavi/che/non/esiste</Keyfile>
+          <Name>Uno &lt;prova&gt;</Name>
+          <Comments>Prima riga
+seconda riga</Comments>
+          <LocalDir />
+        </Server>
+      </Folder>
+      <Server>
+        <Host>due.example.com</Host>
+        <Protocol>1</Protocol>
+        <User>bruno</User>
+        <Name>Due</Name>
+      </Server>
+    </Folder>
+    <Server>
+      <Host>ftp.example.com</Host>
+      <Protocol>0</Protocol>
+      <Name>Vecchio FTP</Name>
+    </Server>
+    <Server>
+      <Host>rotto.example.com</Host>
+      <Protocol>1</Protocol>
+      <Name>Mai chiuso</Name>
+    <Server>
+      <Host>tre.example.com</Host>
+      <Port>22</Port>
+      <Protocol>1</Protocol>
+      <User>carla</User
+      <Name>Tre</Name>
+    </Server>
+  </Servers>
+</FileZilla3>

@@ -1,0 +1,17 @@
+{
+  "appAvvio": { "name": "App: from launch to a working SSH terminal", "unit": "ms", "max": 6000 },
+  "appMemoria1": { "name": "App: memory with 1 terminal", "unit": "MB", "max": 400 },
+  "appMemoria10": { "name": "App: memory with 10 terminals", "unit": "MB", "max": 550 },
+  "appMemoria50": { "name": "App: memory with 50 terminals", "unit": "MB", "max": 1200 },
+  "appStampa": { "name": "App: 100 MB printed by the server", "unit": "s", "max": 45 },
+  "paginaAvvio": { "name": "Interface: from opening to the first terminal", "unit": "ms", "max": 1000 },
+  "paginaMemoria1": { "name": "Interface: memory with 1 terminal", "unit": "MB", "max": 14 },
+  "paginaMemoria10": { "name": "Interface: memory with 10 terminals", "unit": "MB", "max": 18 },
+  "paginaMemoria50": { "name": "Interface: memory with 50 terminals", "unit": "MB", "max": 30 },
+  "paginaStampa": { "name": "Interface: 100 MB printed", "unit": "s", "max": 30 },
+  "cartellaApertura": { "name": "Folder with 20,000 files: open", "unit": "ms", "max": 300 },
+  "cartellaScorrimento": { "name": "Folder with 20,000 files: slowest frame while scrolling", "unit": "ms", "max": 50 },
+  "cartellaTasto": { "name": "Folder with 20,000 files: one arrow key", "unit": "ms", "max": 5 },
+  "catalogoRicerca": { "name": "Catalog with 2,000 connections: search as you type", "unit": "ms", "max": 400 },
+  "catalogoScorrimento": { "name": "Catalog with 2,000 connections: slowest frame while scrolling", "unit": "ms", "max": 50 }
+}

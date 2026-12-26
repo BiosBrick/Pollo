@@ -1,9 +1,8 @@
-// Chiavi SSH, licenze, esportazione e importazione delle sessioni.
+// Chiavi SSH, licenze, esportazione delle sessioni.
 import { invoke } from "@tauri-apps/api/core";
-import { open, save } from "@tauri-apps/plugin-dialog";
+import { save } from "@tauri-apps/plugin-dialog";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { isSsh } from "./api";
-import { reload } from "./sessions";
 import { openView, tabs, type View } from "./terminal";
 import { dialog, fail, h, icon, toast } from "./ui";
 import { tr } from "./i18n";
@@ -93,12 +92,4 @@ export async function exportSessions() {
   if (!path) return;
   const n = await invoke<number>("sessions_export", { path });
   toast(tr`Sessioni esportate: ${n}. Le password non sono incluse.`);
-}
-
-export async function importSessions() {
-  const path = await open({ title: tr("Importa sessioni"), filters: JSON_FILE });
-  if (!path) return;
-  const n = await invoke<number>("sessions_import", { path });
-  await reload();
-  toast(tr`Sessioni importate: ${n}`);
 }

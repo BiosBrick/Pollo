@@ -1,10 +1,12 @@
 # Regole legali del progetto
 
+Versione inglese: [LEGAL.md](LEGAL.md). Quando cambia una, cambia anche l'altra.
+
 Regole pratiche per ridurre i rischi. Non sono un parere legale: prima di vendere o distribuire l'app falle verificare a un professionista.
 
 ## Codice, grafica e testi
 
-- Tutto il codice del progetto è scritto da zero, a partire da standard pubblici (RFC per SSH, SFTP, Telnet e SOCKS5) e dalle API documentate delle librerie.
+- Tutto il codice del progetto è scritto da zero, a partire da standard pubblici (RFC per SSH, SFTP, Telnet, SOCKS5, HTTP, WebDAV e FTP; per S3 la documentazione pubblica del servizio) e dalle API documentate delle librerie.
 - Non si copiano codice, icone, testi, schermate o documentazione di altri client. Non si decompilano prodotti concorrenti.
 - Le funzioni comuni a tutti i client (schede, SFTP, tunnel) si realizzano con un'interfaccia nostra.
 - Le icone sono disegnate per questo progetto. I font sono quelli del sistema, non vengono distribuiti.
@@ -24,7 +26,26 @@ Regole pratiche per ridurre i rischi. Non sono un parere legale: prima di vender
 ## Programmi esterni
 
 - Su Linux si distribuiscono solo `.deb` e `.rpm`, che usano WebKitGTK del sistema. Un AppImage la incorporerebbe, con gli obblighi della licenza LGPL.
-- Server X, client RDP e agent SSH non sono inclusi: l'app usa quelli che l'utente ha già installato.
+- Server X, client RDP del sistema e agent SSH non sono inclusi: l'app usa quelli che l'utente ha già installato.
+- Per il server X l'app apre la pagina ufficiale (VcXsrv su Windows, XQuartz su macOS) e avvia quello installato, come processo separato. Non lo scarica e non lo installa.
+
+### Un server X nel pacchetto per Windows
+
+Controllato VcXsrv pezzo per pezzo, dai sorgenti del ramo principale e dallo script di installazione, a dicembre 2026 (ultima versione pubblicata: 21.1.16.1). Esito: non si include.
+
+| Pezzo | Licenza | Ammessa qui |
+| --- | --- | --- |
+| VcXsrv nel suo insieme (`COPYING`) | GPL-3.0 | No |
+| `libregex`, dalla libreria C di GNU | LGPL-2.1 o successiva | No |
+| `libgcc_s_sjlj-1.dll`, `libiconv-2.dll`, distribuite già compilate | Da libgcc e libiconv: GPL con eccezione e LGPL; lo script di installazione non ne aggiunge i testi | No |
+| `vcruntime140.dll`, `msvcp140.dll` | Condizioni di Microsoft per la ridistribuzione | Da verificare |
+| X.Org (`xorg-server`, `libX11`, `libxcb` e simili), pixman, PuTTY `plink` | MIT e simili | Sì |
+| OpenSSL 3, `pthreads` | Apache-2.0 | Sì |
+| FreeType | FTL o GPL-2.0, a scelta | FTL, con citazione |
+| Mesa | MIT in prevalenza, con file sotto altre licenze | Da verificare file per file |
+| Caratteri di X.Org | Una licenza per famiglia | Da verificare una per una |
+
+La strada compatibile sarebbe compilare il solo server X.Org per Windows senza le parti GPL e LGPL: un lavoro a sé, con la manutenzione di sicurezza a carico del progetto.
 
 ## AI locale
 
@@ -41,5 +62,5 @@ Regole pratiche per ridurre i rischi. Non sono un parere legale: prima di vender
 
 ## Dati e crittografia
 
-- L'app non raccoglie dati e non contatta servizi propri: si collega solo ai server scelti dall'utente.
+- L'app non raccoglie dati e non ha servizi propri: si collega solo ai server scelti dall'utente. Con il suo sì contatta anche Hugging Face, per il modello AI, e GitHub, per le versioni nuove: nessuna delle due richieste contiene dati dell'utente.
 - Contiene crittografia: chi la distribuisce fuori dall'UE o negli store deve verificare gli obblighi sull'esportazione.

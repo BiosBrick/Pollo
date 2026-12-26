@@ -1,0 +1,6 @@
+[
+  {"id": "ponte", "name": "Ponte", "host": "ponte.example.com", "port": 22, "user": "anna", "auth": "auto"},
+  {"id": "interno", "name": "Interno", "host": "10.0.0.2", "port": 22, "user": "root", "auth": "auto", "jump": "ponte",
+   "tunnels": [{"id": "t", "kind": "local", "listenPort": 8080, "targetHost": "localhost", "targetPort": 80, "autoStart": true}]},
+  {"id": "rotta", "name": "Rotta", "host": 5}
+]

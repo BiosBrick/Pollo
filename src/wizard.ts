@@ -1,9 +1,13 @@
 // "Nuovo": crea una connessione in pochi passi, senza conoscere i termini tecnici.
 import { invoke } from "@tauri-apps/api/core";
-import { address, emptySession, explain, label, parseTarget, PORTS, type Protocol, type Session } from "./api";
-import { editSession, importConfig, saveSession } from "./sessions";
+import { address, emptySession, explain, isPlace, label, parseTarget, PORTS, type Port, type Protocol, type Session } from "./api";
+import { importConfig, importFiles } from "./import";
+import { editSession, saveSession } from "./sessions";
+import { jumpOf } from "./defaults";
+import { proxyOf } from "./proxy";
 import { openSession, openTab } from "./terminal";
 import { fail, h, icon, iconButton, toast, type IconName } from "./ui";
+import { staysNote } from "./secrets";
 import { tr } from "./i18n";
 
 export type Goal = "files" | "terminal" | "desktop" | "cable";
@@ -23,6 +27,13 @@ const MACHINES: Tile<Base>[] = [
   { icon: "chip", tone: "pink", title: "Raspberry Pi", text: tr("Deve essere acceso, nella tua stessa rete e con SSH attivo."), value: { host: "raspberrypi.local", user: "pi", example: "raspberrypi.local" } },
   { icon: "disks", tone: "green", title: tr("NAS di casa o ufficio"), text: tr("Attiva SSH nelle impostazioni del NAS."), value: { user: "admin", example: "192.168.1.20" } },
   { icon: "screen", tone: "violet", title: tr("Un altro computer"), text: tr("Un Mac o un PC Linux con l'accesso remoto attivo."), value: { example: "192.168.1.30" } },
+];
+
+/** Luoghi di soli file: servono dati diversi, che si scrivono nella finestra completa. */
+const STORES: Tile<Base>[] = [
+  { icon: "globe", tone: "violet", title: tr("Cloud con WebDAV"), text: tr("Per esempio un Nextcloud: l'indirizzo è nelle sue impostazioni."), value: { protocol: "webdav", example: "" } },
+  { icon: "disks", tone: "blue", title: tr("Archivio S3"), text: tr("Di Amazon o compatibile: servono chiave di accesso e chiave segreta."), value: { protocol: "s3", example: "" } },
+  { icon: "folder", tone: "pink", title: tr("Hosting con FTP"), text: tr("Se SSH non c'è. La connessione è protetta con TLS."), value: { protocol: "ftp", example: "" } },
 ];
 
 const DESKTOPS: Tile<Base>[] = [
@@ -56,10 +67,9 @@ export function guide(from?: Goal) {
     h("header", {}, back, title, iconButton("close", tr("Chiudi"), () => d.close())), progress, body);
   d.onclose = () => d.remove();
 
-  const expert = async (s: Session) => {
+  const expert = (s: Session) => {
     d.close();
-    const saved = await editSession(s, tr("Salva e connetti"));
-    if (saved) openSession(saved);
+    return editSession(s, tr("Salva e connetti"), true);
   };
   const choose = (g: Goal) => {
     goal = g;
@@ -78,10 +88,16 @@ export function guide(from?: Goal) {
         h("footer", {},
           link("term", tr("Terminale locale"), () => { d.close(); openTab(null); }),
           link("upload", tr("Importa da ~/.ssh/config"), () => { d.close(); return importConfig(); }),
+          link("upload", tr("Importa da altri programmi…"), () => { d.close(); return importFiles(); }),
           link("edit", tr("Ho già tutti i dati"), () => expert(emptySession()))));
     } else if (n === 1) {
       title.textContent = goal === "desktop" ? tr("Che computer è?") : tr("A cosa ti colleghi?");
-      body.replaceChildren(tiles(goal === "desktop" ? DESKTOPS : goal === "cable" ? DEVICES : MACHINES, (t) => { machine = t; show(2); }));
+      body.replaceChildren(tiles(goal === "desktop" ? DESKTOPS : goal === "cable" ? DEVICES : goal === "files" ? [...MACHINES, ...STORES] : MACHINES, (t) => {
+        const s = { ...emptySession(), protocol: t.value.protocol ?? "ssh", port: PORTS[t.value.protocol || "ssh"], favorite: true };
+        if (isPlace(s)) return void expert(s).catch(fail);
+        machine = t;
+        show(2);
+      }));
     } else {
       title.textContent = tr("Ultimi dettagli");
       body.replaceChildren(goal === "cable" ? wired(machine!, () => d.close()) : details(goal!, machine!, () => d.close()));
@@ -115,7 +131,7 @@ export function tester(make: () => Session, onResult = () => {}) {
   let timer = 0;
   const key = (s: Session) => `${s.host}:${s.port}`;
   const plausible = (s: Session) => /^[^\s@]+$/.test(s.host) && (/[.:]/.test(s.host) || s.host === "localhost") && !/[.:]$/.test(s.host) && s.port > 0 && s.port < 65536;
-  const skip = (s: Session) => s.protocol === "serial" || !!s.jump;
+  const skip = (s: Session) => s.protocol === "serial" || !!jumpOf(s) || !!proxyOf(s);
   const outcome = () => {
     if (!tested) return;
     if (tested.ms !== null) say("good", tr`Risponde, ${tested.ms} ms`);
@@ -124,7 +140,7 @@ export function tester(make: () => Session, onResult = () => {}) {
   async function test() {
     clearTimeout(timer);
     const s = make();
-    // Cavo e passaggio da un altro server non si provano da qui.
+    // Cavo e passaggio da un altro server o da un proxy non si provano da qui.
     if (skip(s) || tested?.key === key(s)) return;
     say("wait", tr("Verifica in corso…"));
     const r = await invoke<Record<string, number | null>>("probe", { targets: [{ id: "x", host: s.host, port: s.port }] }).catch(() => null);
@@ -157,10 +173,11 @@ export function portPicker(current: string, onChange: () => void) {
   // Le porte di sistema (Bluetooth, diagnostica) ci sono sempre: non sono un cavo.
   const cable = (p: string) => /usb|acm|wch|slab|^com\d/i.test(p);
   let known: string[] | null = null;
+  const names = new Map<string, string>();
   const fill = (list: string[], value: string) => {
     // Una porta già salvata resta scelta anche a cavo staccato.
     const all = current && !list.includes(current) ? [current, ...list] : list;
-    el.replaceChildren(...(all.length ? all.map((p) => h("option", { value: p }, p)) : [h("option", { value: "" }, tr("Nessuna porta trovata"))]));
+    el.replaceChildren(...(all.length ? all.map((p) => h("option", { value: p }, names.get(p) ? `${names.get(p)} (${p})` : p)) : [h("option", { value: "" }, tr("Nessuna porta trovata"))]));
     el.value = value;
   };
   let shown = false;
@@ -168,7 +185,9 @@ export function portPicker(current: string, onChange: () => void) {
     // Chiusa la finestra, la ricerca si ferma.
     if (shown && !el.isConnected) return clearInterval(timer);
     shown = el.isConnected;
-    const list = await invoke<string[]>("serial_ports").catch(() => [] as string[]);
+    const ports = await invoke<Port[]>("serial_ports").catch(() => [] as Port[]);
+    for (const p of ports) names.set(p.path, p.name);
+    const list = ports.map((p) => p.path);
     if (known && known.join() === list.join()) return;
     const fresh = known && list.find((p) => !known!.includes(p));
     const keep = el.value && (list.includes(el.value) || el.value === current) ? el.value : "";
@@ -283,7 +302,7 @@ function details(goal: Goal, machine: Tile<Base>, close: () => void) {
     h("div", {},
       field(tr("Indirizzo"), host, ssh ? tr("Un nome o dei numeri. Puoi anche incollare un comando ssh intero.") : tr("Un nome come miosito.it oppure numeri come 192.168.1.20")),
       kind !== "vnc" && field(tr("Nome utente"), user),
-      kind !== "rdp" && field("Password", secret, tr("Resta nel portachiavi del tuo computer. Se la lasci vuota ti verrà chiesta.")),
+      field("Password", secret, staysNote()),
       field(tr("Come vuoi chiamarla?"), name),
       more),
     h("aside", { "data-tone": machine.tone },

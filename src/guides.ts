@@ -4,37 +4,20 @@
 import { invoke } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { save } from "@tauri-apps/plugin-dialog";
-import { ai, ask } from "./ai";
+import { ai, ask, unfit, useModel } from "./ai";
 import { bytes } from "./api";
 import { openSettings } from "./preferences";
 import SYSTEM from "./prompt.txt?raw";
 // Il compito è ripetuto in fondo ai dati: una risposta del server non deve cambiarlo.
 import DATA from "./prompt-dati.txt?raw";
 import SYSTEM_TITLE from "./prompt-titolo.txt?raw";
+import { risks } from "./risks";
 import { recordings, review, update, type Act, type Guide, type GuideStep, type Recording } from "./tape";
+import { openReplay } from "./replay";
+import { script, steps } from "./replay-text";
 import { openView, type Tab, type View } from "./terminal";
-import { confirm, fail, h, icon, iconButton, toast } from "./ui";
+import { confirm, fail, h, icon, iconButton, menu, toast } from "./ui";
 import { lang, locale, tr } from "./i18n";
-
-// ---- avvisi ----
-
-/** Comandi da non copiare alla cieca. Regole fisse: su questo il modello non decide. */
-const RISKS: [RegExp, () => string][] = [
-  [/\brm\s+(-\w*\s+)*-\w*[rRf]|\brm\s+-|\bfind\b.*-delete\b|\bshred\b/, () => tr("Cancella file senza passare dal cestino.")],
-  [/\b(docker|podman)\b.*\b(prune|rm|rmi|down\s+.*-v)\b/, () => tr("Elimina elementi di Docker: controlla prima che non servano.")],
-  [/\b(DROP|TRUNCATE)\b|\bDELETE\s+FROM\b|\bdropdb\b|\bpg_restore\b.*(--clean|\s-c\b)/i, () => tr("Cancella dati del database: fai prima una copia.")],
-  [/\b(mkfs(\.\w+)?|fdisk|parted|wipefs|sgdisk)\b|\bdd\b.*\bof=/, () => tr("Può cancellare un intero disco: controlla bene il nome.")],
-  [/\b(reboot|shutdown|poweroff|halt)\b/, () => tr("Riavvia o spegne il server.")],
-  [/\b(ufw|iptables|nft|firewall-cmd)\b/, () => tr("Cambia le regole del firewall: può aprire accessi da internet o chiuderti fuori.")],
-  [/\bchmod\b.*\b0?777\b/, () => tr("Dà a tutti il permesso di modificare i file.")],
-  [/\b(systemctl|service)\b.*\b(stop|disable|mask)\b/, () => tr("Ferma un servizio che qualcuno potrebbe stare usando.")],
-  [/\bjournalctl\b.*--vacuum/, () => tr("Elimina i registri più vecchi.")],
-  [/\bgit\b.*(\bpush\b.*(--force|\s-f\b)|\breset\b.*--hard|\bclean\b.*-\w*f)/, () => tr("Può far perdere modifiche non salvate altrove.")],
-  [/\b(userdel|deluser|passwd|usermod)\b/, () => tr("Modifica gli utenti del server.")],
-  [/\b(curl|wget)\b[^|]*\|\s*(sudo\s+)?(ba|z|da)?sh\b/, () => tr("Esegue un programma scaricato da internet: controlla da dove viene.")],
-  [/‹(segreto|secret)›/, () => tr("Qui c'era una password: scrivi quella giusta al posto di ‹segreto›.")],
-];
-export const risks = (cmd: string) => RISKS.filter(([r]) => r.test(cmd)).map(([, t]) => t());
 
 // ---- scrittura ----
 
@@ -49,7 +32,7 @@ function brief(out: string[], head = 14, tail = 10) {
 }
 
 const kept = (r: Recording) => r.acts.filter((a) => a.keep);
-const base = (a: Act): GuideStep => ({ title: "", text: "", cmd: a.cmd, check: false, out: a.out.filter((l) => l.trim()).slice(0, 12), full: a.full });
+const base = (a: Act): GuideStep => ({ title: "", text: "", cmd: a.cmd, check: false, out: a.out.filter((l) => l.trim()).slice(0, 12), code: a.code, full: a.full });
 
 /** Senza modello: comandi e risposte in ordine, da completare a mano. */
 export function plain(r: Recording): Guide {
@@ -58,7 +41,7 @@ export function plain(r: Recording): Guide {
 
 /** Un gruppo di comandi alla volta, così anche una sessione lunga entra nel modello. */
 export async function write(r: Recording, wish: string, onStep: (done: number, all: number) => void): Promise<Guide> {
-  const fill = (t: string) => t.replace(/\{lingua\}/g, lang === "en" ? "inglese" : "italiano").replace("{richiesta}", () => wish);
+  const fill = (t: string) => t.replace(/\{lingua\}/g, new Intl.DisplayNames("it", { type: "language" }).of(lang)!).replace("{richiesta}", () => wish);
   const all = kept(r).length;
   const steps: GuideStep[] = [];
   let i = 0;
@@ -127,18 +110,17 @@ async function start(r: Recording, wish: string) {
   work = { id: r.id, done: 0, all: kept(r).length };
   told();
   try {
-    const guide = await write(r, wish, (done, all) => {
+    const guide = await useModel(() => write(r, wish, (done, all) => {
       if (!work || work.done === done) return;
       work = { id: r.id, done, all };
       told();
-    });
+    }));
     await update(r.id, { guide });
     toast(tr("La guida è pronta: rileggila prima di usarla"));
   } catch (e) {
     if (String(e) !== "Interrotto") fail(e);
   } finally {
     work = null;
-    await invoke("ai_close").catch(() => {});
     told();
   }
 }
@@ -201,7 +183,7 @@ function page(tab: Tab): View {
       h("label", { className: "field" }, h("span", {}, tr("Che guida ti serve?")), wish),
       h("div", { className: "row-actions" }, go, h("button", { type: "button", onclick: () => void update(r.id, { guide: plain(r) }).catch(fail) }, tr("Guida semplice, senza AI"))),
       h("small", {}, ready ? tr("Il modello gira su questo computer: niente esce da qui. I comandi restano quelli registrati, lui scrive le spiegazioni.")
-        : ai.phase === "unsupported" ? tr("Per ora l'AI funziona solo sui Mac con Apple Silicon. La guida semplice mette in ordine comandi e risposte.")
+        : ai.phase === "unsupported" ? `${unfit()} ${tr("La guida semplice mette in ordine comandi e risposte.")}`
         : tr("Il modello si scarica una volta sola. Intanto puoi creare la guida semplice, con comandi e risposte in ordine.")));
   }
 
@@ -234,7 +216,9 @@ function page(tab: Tab): View {
       h("div", { className: "guide-tools" }, h("span", { className: "grow" }),
         quiet("back", tr("Rifai"), again),
         quiet("copy", tr("Copia"), async () => { await writeText(markdown(g)); toast(tr("Guida copiata")); }),
-        h("button", { type: "button", className: "primary", onclick: () => void exportGuide(g).catch(fail) }, tr("Esporta…"))),
+        h("button", { type: "button", onclick: (e: MouseEvent) => menu(e, [
+          ["Markdown", () => exportGuide(g.title, "Markdown", "md", markdown(g))], [tr("Script per la shell"), () => exportGuide(g.title, "Shell", "sh", script(g.title, g.goal, steps(g, r.acts)))]]) }, tr("Esporta…")),
+        g.steps.length > 0 && h("button", { type: "button", className: "primary with-icon", onclick: () => openReplay(g, r) }, icon("fleet"), tr("Ripeti su altri server…"))),
       title, area(g.goal, tr("Obiettivo"), (v) => { g.goal = v; changed(); }, tr("Che cosa si ottiene seguendola")),
       g.by === "ai" && h("p", { className: "covered-note" }, icon("spark"), tr("Spiegazioni scritte dall'AI: possono contenere errori. I comandi sono quelli che hai eseguito tu.")),
       body,
@@ -274,14 +258,14 @@ function page(tab: Tab): View {
   };
 }
 
-async function exportGuide(g: Guide) {
+export async function exportGuide(title: string, name: string, ext: string, text: string) {
   const path = await save({
     title: tr("Esporta la guida"),
-    defaultPath: `${g.title.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").toLowerCase() || "guida"}.md`,
-    filters: [{ name: "Markdown", extensions: ["md"] }],
+    defaultPath: `${title.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").toLowerCase() || "guida"}.${ext}`,
+    filters: [{ name, extensions: [ext] }],
   });
   if (!path) return;
-  await invoke("text_export", { path, text: markdown(g) });
+  await invoke("text_export", { path, text });
   toast(tr("Guida esportata"));
 }
 

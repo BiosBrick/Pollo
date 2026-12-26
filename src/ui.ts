@@ -1,4 +1,9 @@
+import { announce, tracked } from "./access";
+import { trace } from "./diary";
 import { engine, tr } from "./i18n";
+import { askHelp, helpFor } from "./trouble";
+
+let titles = 0;
 type Child = Node | string | null | undefined | false;
 
 export function h<K extends keyof HTMLElementTagNameMap>(
@@ -18,12 +23,16 @@ export function h<K extends keyof HTMLElementTagNameMap>(
     else e.setAttribute(k, String(v));
   }
   e.append(...children.filter((c): c is Node | string => !!c));
+  // Il lettore di schermo annuncia una finestra con il suo titolo.
+  const title = tag === "dialog" && !e.hasAttribute("aria-label") && e.querySelector("h2");
+  if (title) e.setAttribute("aria-labelledby", (title.id ||= `titolo-${++titles}`));
   return e;
 }
 
 const PATHS = {
   plus: "M8 3v10M3 8h10",
   close: "M4 4l8 8M12 4l-8 8",
+  check: "M3 8.5l3.2 3.2L13 5",
   right: "M2 3h12v10H2zM8 3v10",
   down: "M2 3h12v10H2zM2 8h12",
   term: "M3 4l4 4-4 4M8 12h5",
@@ -49,6 +58,7 @@ const PATHS = {
   warn: "M8 2.5L14 13H2zM8 6.5v3M8 11.2v.3",
   record: "M8 3.5a4.5 4.5 0 100 9 4.5 4.5 0 000-9zM8 7a1 1 0 100 2 1 1 0 000-2z",
   stop: "M4.5 4.5h7v7h-7z",
+  pause: "M5.5 4v8M10.5 4v8",
   play: "M5 3l8 5-8 5z",
   search: "M7 3a4 4 0 100 8 4 4 0 000-8zM10 10l4 4",
   moon: "M13.5 9.6A5.8 5.8 0 116.4 2.5a4.6 4.6 0 007.1 7.1z",
@@ -61,7 +71,9 @@ const PATHS = {
   disks: "M3 2h10v12H3zM3 6h10M3 10h10M5.5 4v0M5.5 8v0M5.5 12v0",
   history: "M3 8a5 5 0 101.5-3.6M3 2.5v3h3M8 5.5V8l2 1.5",
   info: "M8 2a6 6 0 100 12A6 6 0 008 2zM8 7.5V11M8 5v0",
+  pin: "M5.5 2h5M6.5 2v5L4 9.5h8L9.5 7V2M8 9.5V14",
   keys: "M1.5 4h13v8h-13zM4 6.5v0M6.7 6.5v0M9.4 6.5v0M12 6.5v0M5 9.5h6",
+  shield: "M8 1.8l5 1.9v3.9c0 3.1-2 5.3-5 6.6-3-1.3-5-3.5-5-6.6V3.7z",
   look: "M8 2a6 6 0 100 12c1.2 0 1.5-.8 1-1.6-.6-1 0-2 1.2-2H12a2 2 0 002-2.2A6 6 0 008 2zM5 8v0M6.5 5.2v0M10 5.2v0",
 };
 
@@ -81,19 +93,44 @@ export function iconButton(name: keyof typeof PATHS, title: string, onclick: (e:
   return h("button", { className: "icon", title, "aria-label": title, type: "button", onclick }, icon(name));
 }
 
+/** Pulsante verso la pagina che spiega un errore; `null` se non ce n'è una. */
+export function helpButton(text: string) {
+  const page = helpFor(text);
+  return page && h("button", { type: "button", className: "help-button", onclick: () => askHelp(page) }, tr("Come risolvere"));
+}
+
 let toasts: HTMLElement | null = null;
-export function toast(text: string, error = false) {
-  toasts ??= document.body.appendChild(h("div", { id: "toasts", role: "status", popover: "manual" }));
-  const t = h("div", { className: error ? "toast error" : "toast" }, text);
-  t.onclick = () => t.remove();
+function pop(t: HTMLElement) {
+  toasts ??= document.body.appendChild(h("div", { id: "toasts", popover: "manual" }));
   toasts.append(t);
   // Riaprendolo torna sopra a eventuali finestre modali.
   if (toasts.matches(":popover-open")) toasts.hidePopover();
   toasts.showPopover();
-  setTimeout(() => t.remove(), error ? 9000 : 4000);
 }
 
-export const fail = (e: unknown) => toast(engine(e), true);
+/** Un messaggio che resta finché serve; chi lo mostra lo toglie. */
+export function stay(text: string): () => void {
+  const t = h("div", { className: "toast" }, text);
+  pop(t);
+  announce(text, true);
+  return () => t.remove();
+}
+
+/** `action`: pulsante accanto al testo, es. "Annulla"; il messaggio resta più a lungo. */
+export function toast(text: string, error = false, action?: [string, () => unknown]) {
+  const page = error && !action && helpFor(text);
+  if (page) action = [tr("Come risolvere"), () => askHelp(page)];
+  const t = h("div", { className: error ? "toast error" : "toast" }, text);
+  t.onclick = () => t.remove();
+  if (action) t.append(h("button", { type: "button", onclick: () => void (async () => action[1]())().catch(fail) }, action[0]));
+  pop(t);
+  announce(action ? `${text} ${action[0]}` : text, error);
+  // Chi lo sta leggendo o è arrivato al pulsante non lo vede sparire.
+  const leave = () => { if (t.matches(":hover, :focus-within")) setTimeout(leave, 2000); else t.remove(); };
+  setTimeout(leave, action ? 12000 : error ? 9000 : 4000);
+}
+
+export const fail = (e: unknown) => { trace(e); toast(engine(e), true); };
 
 export interface DialogField {
   name: string;
@@ -127,7 +164,7 @@ export interface DialogOptions {
 /** Finestra modale; restituisce i valori, o `null` se annullata. */
 export function dialog(o: DialogOptions): Promise<Record<string, string> | null> {
   return new Promise((resolve) => {
-    const back = document.activeElement as HTMLElement | null;
+    const back = tracked(document.activeElement as HTMLElement | null);
     const inputs = new Map<string, HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>();
     const rows: [DialogField, HTMLElement][] = [];
     const values = () =>
@@ -210,6 +247,7 @@ export function dialog(o: DialogOptions): Promise<Record<string, string> | null>
         { method: "dialog" },
         h("h2", {}, o.title),
         o.message && h("p", {}, o.message),
+        o.message && helpButton(o.message),
         ...body,
         h("menu", {}, cancel, h("button", { className: o.danger ? "danger" : "primary", type: "submit" }, o.ok ?? "OK")),
       ),
@@ -219,7 +257,7 @@ export function dialog(o: DialogOptions): Promise<Record<string, string> | null>
     cancel.onclick = () => d.close();
     d.onclose = () => {
       d.remove();
-      back?.focus();
+      back()?.focus();
       resolve(result);
     };
     o.signal?.addEventListener("abort", () => d.close());
@@ -235,14 +273,19 @@ export function dialog(o: DialogOptions): Promise<Record<string, string> | null>
 export const confirm = (title: string, message: string, ok: string, danger = true) =>
   dialog({ title, message, ok, danger }).then((r) => r !== null);
 
-export type MenuItem = [string, () => unknown] | null;
+/** Testo, azione e scorciatoia da mostrare accanto. */
+/** Testo, azione, scorciatoia e, se qui non si può fare, il motivo. */
+export type MenuItem = [string, () => unknown, string?, string?] | null;
 
 export function menu(e: MouseEvent, items: MenuItem[]) {
   e.preventDefault();
   document.querySelector(".menu")?.remove();
+  const back = tracked(document.activeElement as HTMLElement | null);
   const m = h("div", { className: "menu", role: "menu" });
   const close = () => {
+    const inside = m.contains(document.activeElement);
     m.remove();
+    if (inside) back()?.focus();
     removeEventListener("pointerdown", outside, true);
     removeEventListener("keydown", key, true);
   };
@@ -250,7 +293,9 @@ export function menu(e: MouseEvent, items: MenuItem[]) {
   const key = (ev: KeyboardEvent) => {
     const all = [...m.querySelectorAll("button")];
     const i = all.indexOf(document.activeElement as HTMLButtonElement);
-    if (ev.key === "Escape") close();
+    if (ev.key === "Escape" || ev.key === "Tab") close();
+    else if (ev.key === "Home") all[0].focus();
+    else if (ev.key === "End") all[all.length - 1].focus();
     else if (ev.key === "ArrowDown") all[(i + 1) % all.length].focus();
     else if (ev.key === "ArrowUp") all[(i - 1 + all.length) % all.length].focus();
     else return;
@@ -261,13 +306,17 @@ export function menu(e: MouseEvent, items: MenuItem[]) {
     if (!it) m.append(h("hr"));
     else {
       const run = async () => { close(); await it[1](); };
-      m.append(h("button", { role: "menuitem", type: "button", onclick: () => void run().catch(fail) }, it[0]));
+      const why = it[3];
+      // Resta raggiungibile da tastiera: chi non può usarla deve sapere perché.
+      m.append(h("button", { role: "menuitem", type: "button", "aria-disabled": why ? "true" : null, onclick: () => { if (!why) void run().catch(fail); } }, h("span", {}, it[0], why && h("small", {}, why)), it[2] && h("kbd", {}, it[2])));
     }
   }
   m.oncontextmenu = (ev) => ev.preventDefault();
   document.body.append(m);
-  m.style.left = `${Math.min(e.clientX, innerWidth - m.offsetWidth - 6)}px`;
-  m.style.top = `${Math.min(e.clientY, innerHeight - m.offsetHeight - 6)}px`;
+  // Premuto da tastiera un pulsante non ha un punto: il menu si apre sotto di lui.
+  const at = !e.clientX && !e.clientY && e.target instanceof Element ? (e.target.closest("button") ?? e.target).getBoundingClientRect() : { left: e.clientX, bottom: e.clientY };
+  m.style.left = `${Math.min(at.left, innerWidth - m.offsetWidth - 6)}px`;
+  m.style.top = `${Math.min(at.bottom, innerHeight - m.offsetHeight - 6)}px`;
   m.querySelector("button")?.focus();
   addEventListener("pointerdown", outside, true);
   addEventListener("keydown", key, true);

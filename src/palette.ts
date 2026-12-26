@@ -1,10 +1,13 @@
 // Palette comandi: ogni azione, sessione e ricetta a portata di tastiera.
+import { point } from "./access";
 import { h, fail } from "./ui";
 import { tr } from "./i18n";
 
 export interface Command {
   title: string;
   hint?: string;
+  /** Scorciatoia, già scritta per essere letta. */
+  keys?: string;
   run: () => unknown;
 }
 
@@ -26,8 +29,8 @@ function score(text: string, query: string): number {
 
 export function openPalette(commands: Command[], fallback: (text: string) => Command | null = () => null, placeholder = tr("Cerca azioni, connessioni e ricette, o scrivi utente@host")) {
   if (document.querySelector("dialog[open]")) return;
-  const input = h("input", { type: "text", placeholder, spellcheck: false, role: "combobox", "aria-expanded": "true", "aria-controls": "palette-list" });
-  const list = h("div", { id: "palette-list", role: "listbox" });
+  const input = h("input", { type: "text", placeholder, spellcheck: false, role: "combobox", "aria-expanded": "true", "aria-controls": "palette-list", "aria-label": placeholder });
+  const list = h("div", { id: "palette-list", role: "listbox", "aria-label": tr("Palette comandi") });
   const d = h("dialog", { className: "palette", "aria-label": tr("Palette comandi") }, input, list);
   const back = document.activeElement as HTMLElement | null;
   let shown: Command[] = [];
@@ -41,13 +44,14 @@ export function openPalette(commands: Command[], fallback: (text: string) => Com
   };
   const paint = () => {
     [...list.children].forEach((e, i) => e.setAttribute("aria-selected", String(i === at)));
+    point(input, shown.length ? list.children[at] : undefined);
     list.children[at]?.scrollIntoView({ block: "nearest" });
   };
   const update = () => {
     const q = input.value.trim().toLowerCase();
     const extra = fallback(input.value);
     shown = commands
-      .map((c, i) => ({ c, i, s: q ? score(`${c.title} ${c.hint ?? ""}`, q) : 0 }))
+      .map((c, i) => ({ c, i, s: q ? score([c.title, c.hint, c.keys].filter(Boolean).join(" "), q) : 0 }))
       .filter((x) => x.s >= 0)
       .sort((a, b) => a.s - b.s || a.i - b.i)
       .slice(0, 80)
@@ -56,7 +60,7 @@ export function openPalette(commands: Command[], fallback: (text: string) => Com
     at = 0;
     list.replaceChildren(
       ...shown.map((c) => {
-        const row = h("div", { className: "row", role: "option" }, h("span", { className: "name" }, c.title), h("small", {}, c.hint ?? ""));
+        const row = h("div", { className: "row", role: "option" }, h("span", { className: "name" }, c.title), h("small", {}, c.hint ?? ""), c.keys && h("kbd", {}, c.keys));
         row.onclick = () => choose(c);
         return row;
       }),

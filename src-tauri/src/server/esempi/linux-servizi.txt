@@ -1,0 +1,5 @@
+@systemd
+cron.service                 loaded    active   running Regular background program processing daemon
+nginx.service                loaded    failed   failed  A high performance web server and a reverse proxy server
+ntp.service                  not-found inactive dead    ntp.service
+keyboard-setup.service       loaded    active   exited  Set the console keyboard layout

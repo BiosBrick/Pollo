@@ -290,7 +290,7 @@ fn spostata_di_cartella_e_ancora_lei() {
 #[test]
 fn indirizzi_ammessi() {
     let ok = |kind: &str, at: &str, path: &str, branch: &str| Source { name: "x".into(), kind: kind.into(), at: at.into(), path: path.into(), branch: branch.into(), ..Default::default() }.check().is_ok();
-    for at in ["https://a.it/x.git", "ssh://git@a.it:22/x", "git@a.it:g/x.git", "/cartella/x", "~/x"] {
+    for at in ["https://a.it/x.git", "ssh://git@a.it:22/x", "git@a.it:g/x.git", if cfg!(windows) { r"C:\cartella\x" } else { "/cartella/x" }, "~/x"] {
         assert!(ok("git", at, "a/b.csv", "main"), "{at}");
     }
     for at in ["ext::sh -c id", "--upload-pack=id", "http://a.it/x", "https://io:segreta@a.it/x", "ssh://-oProxyCommand=id/x", "-oProxyCommand=id:x", "u@-oProxyCommand=id:x", "file:///x", "x", "a\nb", "ssh://io:segreta@a.it/x"] {

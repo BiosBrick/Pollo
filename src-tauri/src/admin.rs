@@ -403,7 +403,7 @@ end() { rm -f l part part.old; cd ..; rmdir "$d"; echo "$1"; exit; }
 l=
 while IFS= read -r l; do [ "$l" != . ] || break; printf %b "$l"; done >part
 [ "$l" = . ] || end @interrotto
-[ "$(($(wc -c <part)))" = "$b" ] || end @spazio
+[ "$(wc -c <part)" -eq "$b" ] || end @spazio
 there() { [ -e "$t" ] || [ -L "$t" ]; }
 if [ -z "$h" ]; then
 ! there || end @esiste

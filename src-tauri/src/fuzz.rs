@@ -140,9 +140,11 @@ fn sftp_names() {
     fuzz("sftp_names", &[b"file.txt", b"..", b"../../etc/passwd", b"C:\\x", "è".as_bytes()], &[b"/", b"\\", b"..", b".", b"\0", b":", b" "], |data, _| {
         let name = String::from_utf8_lossy(data);
         if crate::files::safe_name(&name) {
-            let path = dir.join(&*name);
+            // Sul disco si scrive sempre così: su Windows anche "\\" e ":" porterebbero altrove.
+            let name = crate::disk::local_name(&name);
+            let path = dir.join(&name);
             assert_eq!(path.parent(), Some(dir));
-            assert_eq!(path.file_name(), Some(std::ffi::OsStr::new(&*name)));
+            assert_eq!(path.file_name(), Some(std::ffi::OsStr::new(&name)));
         }
     });
 }

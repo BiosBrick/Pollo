@@ -268,9 +268,10 @@ rm -f l; f=$1; [ ! -L "$f" ] && [ -f "$f" ] && { [ ! -O / ] || mine "${f%/*}/.";
 
 /// Versa `part` in `$f`, da dentro la cartella di `room`. Prima mette da parte il vecchio
 /// contenuto, per rimetterlo a posto se lo spazio finisce.
+/// Misure solo con `-eq`: se `wc` non risponde, `$((…))` vuoto chiude dash senza ripulire.
 pub(crate) const SPILL: &str = r#"[ -r "$f" ] && [ -w "$f" ] && (: >>"$f") || end @no
 cat "$f" >part.old || end @spazio
-[ -z "$s" ] || [ "$(($(wc -c <part.old)))" = "$s" ] || end @cambiato
+[ -z "$s" ] || [ "$(wc -c <part.old)" -eq "$s" ] || end @cambiato
 if cat part >"$f"; then after; end @fatto
 elif cat part.old >"$f"; then after; end @spazio
 else rm -f l; echo @rotto; echo "$w"; fi"#;
@@ -1079,7 +1080,7 @@ mod tests {
     /// Un comando che non riesce, in qualunque punto, non lascia la cartella di appoggio accanto al file.
     #[test]
     fn travaso_senza_avanzi() {
-        for tool in ["", "ls", "mv", "ln", "cat", "wc", "mkdir"] {
+        for (sh, tool) in ["sh", "bash", "dash", "ksh"].into_iter().flat_map(|s| ["", "ls", "mv", "ln", "cat", "wc", "mkdir"].map(|t| (s, t))) {
             let d = tempfile::tempdir().unwrap();
             let at = |n: &str| d.path().join(n).display().to_string();
             std::fs::create_dir(at("bin")).unwrap();
@@ -1091,10 +1092,10 @@ mod tests {
             std::fs::write(at("f"), "vecchio").unwrap();
             // Con la dimensione attesa, come nell'editor: è lì che serve `wc`.
             let script = format!("n={} f={} s=7\n{ROOM}{POUR}{SPILL}", quote(&at("n")), quote(&at("f")));
-            let out = std::process::Command::new("sh").args(["-c", &script]).env("PATH", format!("{}:/usr/bin:/bin", at("bin"))).output().unwrap();
+            let Ok(out) = std::process::Command::new(sh).args(["-c", &script]).env("PATH", format!("{}:/usr/bin:/bin", at("bin"))).output() else { continue };
             let word = String::from_utf8(out.stdout).unwrap();
-            assert_eq!(std::fs::read_to_string(at("f")).unwrap(), if word.trim() == "@fatto" { "nuovo" } else { "vecchio" }, "{tool} {word}");
-            assert!(!d.path().join("n.d").exists(), "{tool} {word}");
+            assert_eq!(std::fs::read_to_string(at("f")).unwrap(), if word.trim() == "@fatto" { "nuovo" } else { "vecchio" }, "{sh} {tool} {word}");
+            assert!(!d.path().join("n.d").exists(), "{sh} {tool} {word}");
         }
     }
 

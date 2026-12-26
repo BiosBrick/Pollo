@@ -31,6 +31,8 @@ const prova = (name, f) => test(name, async (t) => {
     for (const theme of ["dark", "light"]) {
       const before = await page.run((t) => { const r = document.documentElement; const old = r.dataset.theme ?? ""; r.dataset.theme = t; return old; }, theme);
       await new Promise((r) => setTimeout(r, 300));
+      // Su un computer lento i colori sono ancora a metà strada tra un tema e l'altro.
+      await page.run(() => document.getAnimations().forEach((a) => { try { a.finish(); } catch { /* senza fine */ } }));
       const bad = [...(await page.run(audit)), ...(await page.run(auditFocus))];
       await page.run((t) => { document.documentElement.dataset.theme = t; }, before);
       assert.deepEqual(bad, [], `accessibilità, tema ${theme}`);

@@ -216,11 +216,11 @@ impl Book {
             o.append(true).create(true);
             #[cfg(unix)]
             std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-            let mut f = o.open(&path).map_err(err)?;
-            // Un blocco rimasto a metà nasconderebbe quelli dopo.
+            // Un blocco rimasto a metà nasconderebbe quelli dopo. Windows non accorcia un file aperto solo per aggiungere.
             if end < old.len() as u64 {
-                f.set_len(end).map_err(err)?;
+                std::fs::OpenOptions::new().write(true).open(&path).and_then(|f| f.set_len(end)).map_err(err)?;
             }
+            let mut f = o.open(&path).map_err(err)?;
             let data = block(&key, day, &list.iter().collect::<Vec<_>>())?;
             f.write_all(&data).map_err(err)?;
             match pages.get_mut(&day) {

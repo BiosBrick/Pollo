@@ -417,6 +417,8 @@ pub fn clear(dir: &Path) -> Res<()> {
 pub fn forget(dir: &Path, id: &str, key: impl Fn() -> Res<Key>) -> Res<()> {
     // Senza versioni non serve nemmeno chiedere la chiave.
     if !id.is_empty() && root(dir).exists() {
+        // Su Windows ciò che sta sotto una cartella che non si apre sembra soltanto assente.
+        std::fs::read_dir(root(dir)).map_err(err)?;
         // Se non riesce si dice: chi chiama ci riprova.
         return match std::fs::remove_dir_all(root(dir).join(secret_name(&key()?, &["c", id]))) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(err(e)),

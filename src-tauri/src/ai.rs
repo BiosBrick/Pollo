@@ -585,7 +585,9 @@ mod tests {
         let mut e = power(&bin, &model).unwrap();
         let sock = e.dir.join("ai.sock");
         let mut code = 0;
-        for _ in 0..100 {
+        // Appena compilato può partire tardi: il sistema lo controlla e prepara la scheda grafica.
+        for _ in 0..600 {
+            assert_eq!(e.child.try_wait().unwrap(), None, "il motore si è chiuso da solo");
             if let Ok(r) = request(&sock, "GET", "/health", "", &|_| {}).await {
                 code = r.0;
                 break;
@@ -654,7 +656,11 @@ mod tests {
         let ai = Arc::new(Ai::default());
         let (a, d, u, h) = (ai.clone(), dir.path().to_path_buf(), url.clone(), sha.clone());
         let t = tokio::spawn(async move { a.download(&d, &u, size, &h).await });
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        // La pausa ha senso quando qualcosa è arrivato: su un computer lento curl parte tardi.
+        for _ in 0..1000 {
+            if ai.status(dir.path(), true, &GOOD).have > 0 { break }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
         assert_eq!(ai.status(dir.path(), true, &GOOD).phase, "loading");
         ai.pause();
         t.await.unwrap().unwrap();

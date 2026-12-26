@@ -66,7 +66,8 @@ jobs:
       - name: Motore AI
         run: npm run motore
       - run: npm run build
-      - run: cargo test --locked
+      # Fino in fondo: un errore su un sistema solo si deve vedere insieme agli altri.
+      - run: cargo test --locked --no-fail-fast
         working-directory: src-tauri
       # Su Windows ARM solo il programma d'installazione: il .msi richiede VBScript, che lì può mancare.
       - run: npx tauri build ${{ matrix.os == 'windows-11-arm' && '--bundles nsis' || '' }}
